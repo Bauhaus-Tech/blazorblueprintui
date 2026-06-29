@@ -406,7 +406,7 @@
 
         // After positioning, include stored position so it survives Blazor re-renders
         // This prevents the content from "closing" when parent components re-render
-        return $"position: {Strategy.ToValue()}; z-index: {ZIndex}; left: {_positionLeft}px; top: {_positionTop}px; opacity: 1; visibility: visible;";
+        return $"position: {Strategy.ToValue()}; z-index: {ZIndex}; left: {_positionLeft.ToString(System.Globalization.CultureInfo.InvariantCulture)}px; top: {_positionTop.ToString(System.Globalization.CultureInfo.InvariantCulture)}px; opacity: 1; visibility: visible;";
     }
 
     private string GetMergedStyle()
