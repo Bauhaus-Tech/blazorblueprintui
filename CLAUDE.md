@@ -113,6 +113,7 @@ Uses **MinVer** with git tags. Tag prefixes:
 
 ---
 
-## Current Branch: v3
+## Branching & Release
 
-Active development branch for v3 with breaking changes. See `V3-MIGRATION-GUIDE.md` for details. Key v3 changes: namespace flattening, Combobox/MultiSelect API redesign, trigger `AsChild` defaults, and new usability parameters across components.
+- `main` is the released/default branch; `develop` is the integration branch. Branch new work from `develop` (see Important Rules) and open PRs against `develop`.
+- v3 is released (current tags at `components/v3.x` / `primitives/v3.x`). `V3-MIGRATION-GUIDE.md` documents the v2→v3 breaking changes: namespace flattening, Combobox/MultiSelect API redesign, trigger `AsChild` defaults, and new usability parameters.
