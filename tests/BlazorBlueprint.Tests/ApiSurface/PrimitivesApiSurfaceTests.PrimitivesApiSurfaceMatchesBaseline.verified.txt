@@ -1143,6 +1143,10 @@
   - RegisterOpen(String dropdownId, Action closeCallback) : Void
   - Unregister(String dropdownId) : Void
 
+### IFloatingService (BlazorBlueprint.Primitives.Services)
+  - CloseAsync(String portalId) : ValueTask
+  - OpenAsync(FloatingOpenRequest request) : Task<FloatingOpenResult>
+
 ### IFocusManager (BlazorBlueprint.Primitives.Services)
   - FocusFirst(ElementReference container) : Task
   - FocusLast(ElementReference container) : Task

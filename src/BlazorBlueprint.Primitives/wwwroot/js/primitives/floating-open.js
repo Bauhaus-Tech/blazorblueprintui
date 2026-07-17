@@ -1,0 +1,194 @@
+// Batched floating-content open engine.
+// Performs the entire open sequence (position -> reveal -> focus -> wire behaviors ->
+// auto-update) in ONE interop call, and owns all cleanups JS-side so close is a
+// fire-and-forget message with zero awaited round trips.
+//
+// Static imports load the whole behavior module graph once with this module, so no
+// per-open dynamic import cost remains. The relative imports resolve to the same
+// _content/ URLs the C# services use, so shared module state stays consistent.
+
+import { loadFloatingUI, isElementReady, waitForElement, computePosition, applyPosition, reveal } from './positioning.js';
+import { onClickOutsideByIds } from './click-outside.js';
+import { focusInitialOption, setupKeyboardNavigation, cleanupKeyboardNavigation } from './select.js';
+import * as menuKeyboard from './menu-keyboard.js';
+
+// portalId -> { generation: number, cleanups: (() => void)[] }
+// Absence of an entry means closed/cancelled; closeFloating deletes the entry.
+const registry = new Map();
+
+function runCleanups(cleanups) {
+  for (const cleanup of cleanups) {
+    try {
+      cleanup();
+    } catch (error) {
+      console.error('floating-open: cleanup failed:', error);
+    }
+  }
+}
+
+function baseSide(placement) {
+  return (placement || 'bottom').split('-')[0];
+}
+
+/**
+ * Opens floating content in a single call: waits for the content element, computes and
+ * applies the position, pre-focuses (select), reveals, writes data-side, wires the
+ * declared behaviors, and subscribes auto-update.
+ *
+ * Cancellation: after every await the registry entry is checked; if it is missing or its
+ * generation changed (a close raced in), the open self-cancels and reports cancelled.
+ *
+ * @param {Object} options - { portalId, anchor, floating, contentId, positioning, behaviors }
+ *   anchor/floating are DOM elements (Blazor ElementReferences); contentId may be null
+ *   (e.g. Tooltip) which skips content-element steps and behavior wiring entirely.
+ * @returns {Promise<Object>} { succeeded, cancelled, placement, x, y, strategy, width }
+ */
+export async function openFloating(options) {
+  const { portalId, anchor, floating, contentId = null, positioning = {}, behaviors = null } = options;
+
+  // Bump generation; a stale in-flight open for the same portal sees the change and
+  // self-cancels. Any cleanups from a previous open that was never closed are run now.
+  const previous = registry.get(portalId);
+  if (previous) {
+    runCleanups(previous.cleanups);
+  }
+  const generation = (previous?.generation ?? 0) + 1;
+  registry.set(portalId, { generation, cleanups: [] });
+
+  const isCancelled = () => {
+    const entry = registry.get(portalId);
+    return !entry || entry.generation !== generation;
+  };
+
+  const resultBase = { succeeded: false, cancelled: false, placement: null, x: 0, y: 0, strategy: null, width: null };
+
+  try {
+    if (contentId) {
+      // Cheap safety: the element is normally already in the DOM after the portal render
+      await waitForElement(contentId, 200);
+      if (isCancelled()) {
+        return { ...resultBase, cancelled: true };
+      }
+    }
+
+    const position = await computePosition(anchor, floating, positioning);
+    if (isCancelled()) {
+      return { ...resultBase, cancelled: true };
+    }
+
+    // Resolves instantly here (computePosition already loaded the lib); awaited before
+    // any behavior wiring so everything after this point is synchronous and cannot race
+    // with a concurrent close.
+    const lib = await loadFloatingUI();
+    if (isCancelled()) {
+      return { ...resultBase, cancelled: true };
+    }
+
+    // Position only — reveal comes after the pre-reveal hooks below
+    applyPosition(floating, position, false);
+
+    const contentEl = contentId ? document.getElementById(contentId) : null;
+
+    // Pre-reveal: scroll the selected option into view before first visible paint (no flicker)
+    if (contentEl && behaviors?.selectKeyboard) {
+      focusInitialOption(contentId, behaviors.selectKeyboard.selectedValue ?? null);
+    }
+
+    reveal(floating);
+
+    if (contentEl) {
+      contentEl.setAttribute('data-side', baseSide(position.placement));
+    }
+
+    const cleanups = [];
+
+    if (contentEl && behaviors) {
+      if (behaviors.clickOutside) {
+        const handle = onClickOutsideByIds(
+          contentId,
+          behaviors.clickOutside.dotNetRef,
+          behaviors.clickOutside.methodName ?? 'JsOnClickOutside',
+          behaviors.clickOutside.excludeElementId ?? null);
+        cleanups.push(() => handle.dispose());
+      }
+
+      if (behaviors.selectKeyboard) {
+        setupKeyboardNavigation(contentId, behaviors.selectKeyboard.dotNetRef);
+        cleanups.push(() => cleanupKeyboardNavigation(contentId));
+      }
+
+      if (behaviors.menuKeyboard) {
+        menuKeyboard.initialize(contentEl, behaviors.menuKeyboard.dotNetRef, contentId, {
+          mode: behaviors.menuKeyboard.mode ?? 'vertical',
+          loop: behaviors.menuKeyboard.loop !== false
+        });
+        cleanups.push(() => menuKeyboard.dispose(contentId));
+      }
+
+      if (behaviors.focusSelector) {
+        contentEl.querySelector(behaviors.focusSelector)?.focus();
+      }
+    }
+
+    // Own update callback (not positioning.js's exported autoUpdate, which public
+    // IPositioningService consumers depend on): recompute -> apply -> refresh data-side
+    // when the placement flips during scroll/resize.
+    const update = async () => {
+      if (!isElementReady(anchor) || !isElementReady(floating)) {
+        return;
+      }
+      try {
+        const updated = await computePosition(anchor, floating, positioning);
+        applyPosition(floating, updated, false);
+        const el = contentId ? document.getElementById(contentId) : null;
+        if (el) {
+          el.setAttribute('data-side', baseSide(updated.placement));
+        }
+      } catch {
+        // Transient failures while scrolling (e.g. element detached mid-update) are benign
+      }
+    };
+    const stopAutoUpdate = lib.autoUpdate(anchor, floating, update);
+    cleanups.push(stopAutoUpdate);
+
+    // Everything since the last await is synchronous, so the entry is still ours here
+    registry.get(portalId).cleanups.push(...cleanups);
+
+    const width = positioning.matchReferenceWidth
+      ? floating.getBoundingClientRect().width
+      : null;
+
+    return {
+      succeeded: true,
+      cancelled: false,
+      placement: position.placement,
+      x: position.x,
+      y: position.y,
+      strategy: position.strategy,
+      width
+    };
+  } catch (error) {
+    console.error(`floating-open: open failed for portal '${portalId}':`, error);
+    const entry = registry.get(portalId);
+    if (entry && entry.generation === generation) {
+      runCleanups(entry.cleanups);
+      registry.delete(portalId);
+    }
+    return resultBase;
+  }
+}
+
+/**
+ * Closes floating content: runs and clears all cleanups registered by openFloating.
+ * Idempotent — closing an unknown or already-closed portal is a no-op. Deleting the
+ * entry is what cancels any still-in-flight open for the same portal.
+ * @param {string} portalId - The portal identifier passed to openFloating
+ */
+export function closeFloating(portalId) {
+  const entry = registry.get(portalId);
+  if (!entry) {
+    return;
+  }
+  registry.delete(portalId);
+  runCleanups(entry.cleanups);
+}

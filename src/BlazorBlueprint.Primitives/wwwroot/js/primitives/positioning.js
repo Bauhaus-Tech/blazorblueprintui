@@ -7,8 +7,10 @@ const cleanupRegistry = new Map();
 /**
  * Loads Floating UI from preloaded global or bundled local file.
  * No external CDN dependency — the library ships with the package.
+ * Exported so floating-open.js can subscribe its own auto-update callback
+ * against the same library instance.
  */
-async function loadFloatingUI() {
+export async function loadFloatingUI() {
     if (floatingUI) return floatingUI;
 
     // Check for preloaded global first (set by portal.js's top-level preload)
