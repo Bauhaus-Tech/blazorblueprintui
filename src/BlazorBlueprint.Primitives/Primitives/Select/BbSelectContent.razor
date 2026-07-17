@@ -4,14 +4,14 @@
 @using BlazorBlueprint.Primitives.Floating
 @using BlazorBlueprint.Primitives.Services
 @using Microsoft.JSInterop
-@inject IJSRuntime JS
 @inject IFocusManager FocusManager
 @implements IAsyncDisposable
 
 @*
     SelectContent primitive - headless dropdown container.
     Uses FloatingPortal for portal/positioning infrastructure.
-    Maintains Select-specific behavior: keyboard navigation, item focus, ARIA attributes.
+    Select-specific behavior (keyboard navigation, initial-option focus, click-outside)
+    is declared via BehaviorsProvider and wired JS-side inside the single batched open.
 *@
 
 @if (_context != null)
@@ -19,6 +19,8 @@
     <BbFloatingPortal IsOpen="@(_context.IsOpen)"
                     AnchorElement="@_context.State.TriggerElement"
                     PortalId="@_portalId"
+                    ContentId="@_context.ContentId"
+                    BehaviorsProvider="@BuildBehaviors"
                     Side="@Side"
                     Align="@Align"
                     Offset="@Offset"
@@ -38,11 +40,8 @@
     [CascadingParameter]
     private SelectContext<TValue>? _context { get; set; }
 
-    private IJSObjectReference? _jsModule;
-    private IJSObjectReference? _clickOutsideModule;
-    private IJSObjectReference? _clickOutsideCleanup;
     private DotNetObjectReference<BbSelectContent<TValue>>? _dotNetRef;
-    private bool _isKeyboardSetup = false;
+    private bool _wasOpen = false;
     private bool _disposed = false;
     private string _portalId = "";
 
@@ -98,20 +97,12 @@
 
         _portalId = $"select-portal-{_context.ContentId}";
 
+        // Component-scoped, not open-scoped: behaviors serialize this ref on every open,
+        // so it is created once here and disposed only in DisposeAsync — never on close
+        _dotNetRef = DotNetObjectReference.Create(this);
+
         // Subscribe to context state changes for cleanup
         _context.OnStateChanged += HandleContextStateChanged;
-    }
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (firstRender)
-        {
-            if (_jsModule == null)
-            {
-                _jsModule = await JS.InvokeAsync<IJSObjectReference>(
-                    "import", "./_content/BlazorBlueprint.Primitives/js/primitives/select.js");
-            }
-        }
     }
 
     private RenderFragment RenderSelectListbox() => builder =>
@@ -140,65 +131,45 @@
 
     private void HandlePlacementChanged(string placement)
     {
+        // EventCallback already triggers a re-render — no explicit StateHasChanged needed
         _actualPlacement = string.IsNullOrEmpty(placement) ? "bottom" : placement.Split('-')[0];
-        StateHasChanged();
     }
 
-    private async Task HandleFloatingReady()
+    /// <summary>
+    /// Declares the behaviors FloatingPortal wires JS-side inside the single batched open.
+    /// Invoked at open time so per-open data (the currently selected value) is fresh.
+    /// </summary>
+    private FloatingBehaviors? BuildBehaviors()
     {
-        if (_context == null || _jsModule == null) return;
-
-        // CRITICAL: Scroll to selected item FIRST, before any awaits.
-        // This ensures the scroll position is set before the rAF visibility callback
-        // from FloatingPortal's ApplyPositionAsync can paint the visible content.
-        var selectedValue = _context.State.Value?.ToString();
-        await _jsModule.InvokeVoidAsync("focusInitialOption", _context.ContentId, selectedValue);
-
-        // Focus the selected item or first item (updates Blazor state)
-        _context.FocusSelectedOrFirst();
-
-        // Set up click-outside detection
-        await SetupClickOutsideAsync();
-
-        // Set up JavaScript-based keyboard navigation
-        if (!_isKeyboardSetup)
+        if (_context == null || _dotNetRef == null)
         {
-            _dotNetRef ??= DotNetObjectReference.Create(this);
-            await _jsModule.InvokeVoidAsync("setupKeyboardNavigation", _context.ContentId, _dotNetRef);
-            _isKeyboardSetup = true;
+            return null;
         }
+
+        return new FloatingBehaviors
+        {
+            ClickOutside = new FloatingClickOutsideBehavior
+            {
+                DotNetRef = _dotNetRef,
+                MethodName = "JsOnClickOutside",
+                ExcludeElementId = _context.TriggerId
+            },
+            SelectKeyboard = new FloatingSelectKeyboardBehavior
+            {
+                DotNetRef = _dotNetRef,
+                SelectedValue = _context.State.Value?.ToString()
+            }
+        };
     }
 
-    private async Task SetupClickOutsideAsync()
+    private void HandleFloatingReady()
     {
         if (_context == null) return;
 
-        try
-        {
-            _clickOutsideModule = await JS.InvokeAsync<IJSObjectReference>(
-                "import", "./_content/BlazorBlueprint.Primitives/js/primitives/click-outside.js");
-
-            if (_dotNetRef == null)
-            {
-                _dotNetRef = DotNetObjectReference.Create(this);
-            }
-
-            // Use ID-based lookup instead of ElementReference
-            _clickOutsideCleanup = await _clickOutsideModule.InvokeAsync<IJSObjectReference>(
-                "onClickOutsideByIds",
-                _context.ContentId,      // Element ID (not ElementReference)
-                _dotNetRef,
-                "JsOnClickOutside",
-                _context.TriggerId);     // Trigger ID (not ElementReference)
-        }
-        catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException or ObjectDisposedException)
-        {
-            // Expected during circuit disconnect or module loading failure
-        }
-        catch (InvalidOperationException)
-        {
-            // JS interop not available during prerendering
-        }
+        // JS already scrolled the selected option into view and wired keyboard/click-outside
+        // during the batched open — only Blazor-side state work remains here.
+        _context.FocusSelectedOrFirst();
+        _wasOpen = true;
     }
 
     private void HandleContextStateChanged()
@@ -210,19 +181,23 @@
     {
         try
         {
-            // When context closes, clean up
-            if (_context?.IsOpen == false && _isKeyboardSetup)
+            // When context closes after having been open, restore focus if requested.
+            // JS-side cleanups (keyboard nav, click-outside) run inside FloatingPortal's
+            // single close message — nothing to tear down here. _wasOpen (set when the
+            // open completed) gates this instead of any interop-setup flag.
+            if (_context?.IsOpen == false && _wasOpen)
             {
-                // Capture both the trigger ref and the restore flag before teardown.
+                _wasOpen = false;
+
+                // Capture both the trigger ref and the restore flag before yielding.
                 // State.TriggerElement is still populated at this point (Close() doesn't
                 // clear it), but we read it eagerly in case anything else mutates state.
                 var trigger = _context.State.TriggerElement;
                 var shouldRestoreFocus = _context.State.RestoreFocusOnClose;
 
-                await CleanupAsync();
                 StateHasChanged();
 
-                // Restore focus to the trigger AFTER cleanup so the now-unmounted listbox
+                // Restore focus to the trigger AFTER close so the now-unmounted listbox
                 // isn't the active element when the user next presses Tab. Only restore
                 // for intentional closes (Escape, selection) — click-outside and Tab
                 // leave focus where the user intentionally moved it.
@@ -249,38 +224,6 @@
             }
         }
         return null;
-    }
-
-    private async Task CleanupAsync()
-    {
-        // Clean up keyboard navigation
-        if (_jsModule != null && _context != null && _isKeyboardSetup)
-        {
-            try
-            {
-                await _jsModule.InvokeVoidAsync("cleanupKeyboardNavigation", _context.ContentId);
-            }
-            catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException or ObjectDisposedException)
-            {
-                // JS module may be disposed or circuit disconnected
-            }
-            _isKeyboardSetup = false;
-        }
-
-        // Clean up click-outside listener
-        if (_clickOutsideCleanup != null)
-        {
-            try
-            {
-                await _clickOutsideCleanup.InvokeVoidAsync("dispose");
-                await _clickOutsideCleanup.DisposeAsync();
-            }
-            catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException or ObjectDisposedException)
-            {
-                // Cleanup may already be disposed or circuit disconnected
-            }
-            _clickOutsideCleanup = null;
-        }
     }
 
     /// <summary>
@@ -317,7 +260,7 @@
         _context?.Close();
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         _disposed = true;
 
@@ -326,32 +269,9 @@
             _context.OnStateChanged -= HandleContextStateChanged;
         }
 
-        await CleanupAsync();
-
-        if (_clickOutsideModule != null)
-        {
-            try
-            {
-                await _clickOutsideModule.DisposeAsync();
-            }
-            catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException)
-            {
-                // Expected during circuit disconnect
-            }
-        }
-
-        if (_jsModule != null)
-        {
-            try
-            {
-                await _jsModule.DisposeAsync();
-            }
-            catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException)
-            {
-                // Expected during circuit disconnect
-            }
-        }
-
+        // JS-side listeners are torn down by FloatingPortal's close/dispose path;
+        // the only component-owned resource is the DotNetObjectReference.
         _dotNetRef?.Dispose();
+        return ValueTask.CompletedTask;
     }
 }
