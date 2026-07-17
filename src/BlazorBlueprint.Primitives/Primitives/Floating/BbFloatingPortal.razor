@@ -2,7 +2,7 @@
 @inherits BlazorBlueprint.Primitives.BbPrimitiveBase
 @using BlazorBlueprint.Primitives.Services
 @using Microsoft.Extensions.Logging
-@inject IPositioningService PositioningService
+@inject IFloatingService FloatingService
 @inject IPortalService PortalService
 @inject IJSRuntime JSRuntime
 @inject ILogger<BbFloatingPortal> Logger
@@ -100,6 +100,23 @@
     public int ZIndex { get; set; } = 50;
 
     /// <summary>
+    /// ID of the inner content element that receives <c>data-side</c> and hosts the
+    /// behaviors declared via <see cref="BehaviorsProvider"/>. Null (default) for
+    /// positioning-only content (e.g. tooltips) — behavior wiring is skipped then.
+    /// </summary>
+    [Parameter]
+    public string? ContentId { get; set; }
+
+    /// <summary>
+    /// Provides the behaviors to wire JS-side during the open, invoked at open time so
+    /// per-open data (e.g. the currently selected value) is fresh. Null (default) for none.
+    /// A component passing this must not also wire the same behaviors via
+    /// <see cref="OnReady"/> interop — that would duplicate listeners.
+    /// </summary>
+    [Parameter]
+    public Func<FloatingBehaviors?>? BehaviorsProvider { get; set; }
+
+    /// <summary>
     /// Event callback invoked when the floating content is positioned and visible.
     /// Use this to set up keyboard navigation, focus management, etc.
     /// Fires on every open, including re-opens when ForceMount is true.
@@ -127,7 +144,6 @@
         LoggerMessage.Define<string>(LogLevel.Warning, new EventId(4, "PositioningFailed"),
             "Failed to set up positioning for portal '{PortalId}'.");
 
-    private IAsyncDisposable? _positioningCleanup;
     private bool _isMounted = false;
     private bool _isPositioned = false;
     private ElementReference _portalContentRef;
@@ -307,21 +323,32 @@
             LogSetupFailed(Logger, PortalId, ex.Message, ex);
             // Mark as positioned and show via JS even if setup fails
             _isPositioned = true;
-            try
-            {
-                var elementUtilsModule = await JSRuntime.InvokeAsync<IJSObjectReference>(
-                    "import", "./_content/BlazorBlueprint.Primitives/js/primitives/element-utils.js");
-                await elementUtilsModule.InvokeVoidAsync("showElement", PortalId);
-                await elementUtilsModule.DisposeAsync();
-            }
-            catch { /* ignore */ }
+            await ShowElementFallbackAsync();
         }
+    }
+
+    /// <summary>
+    /// Last-resort reveal: shows the portal wrapper (found by its id) without positioning,
+    /// so content is never left invisible while the component state says open.
+    /// </summary>
+    private async Task ShowElementFallbackAsync()
+    {
+        try
+        {
+            var elementUtilsModule = await JSRuntime.InvokeAsync<IJSObjectReference>(
+                "import", "./_content/BlazorBlueprint.Primitives/js/primitives/element-utils.js");
+            await elementUtilsModule.InvokeVoidAsync("showElement", PortalId);
+            await elementUtilsModule.DisposeAsync();
+        }
+        catch { /* ignore */ }
     }
 
     private RenderFragment RenderPortalContent() => __builder =>
     {
+        @* id enables the id-based showElement fallback and JS-side lookups — do not remove *@
         <div @ref="_portalContentRef"
              @attributes="FilteredAttributes"
+             id="@PortalId"
              data-portal-content="true"
              data-state="@(IsOpen ? "open" : "closed")"
              style="@GetMergedStyle()">
@@ -352,31 +379,44 @@
                 Shift = true  // Enable shift to keep in viewport
             };
 
-            // Compute position using the portal content ref
-            var position = await PositioningService.ComputePositionAsync(
-                AnchorElement.Value,
-                _portalContentRef,
-                options);
-
-            // Store position in Blazor state so it survives re-renders
-            _positionLeft = position.X;
-            _positionTop = position.Y;
-
-            // Notify if placement changed (e.g., flipped from bottom to top)
-            if (_currentPlacement != position.Placement && OnPlacementChanged.HasDelegate)
+            // Single batched interop call: position + reveal + focus + behaviors + auto-update
+            var result = await FloatingService.OpenAsync(new FloatingOpenRequest
             {
-                _currentPlacement = position.Placement;
-                await OnPlacementChanged.InvokeAsync(position.Placement);
+                PortalId = PortalId,
+                Anchor = AnchorElement.Value,
+                Floating = _portalContentRef,
+                ContentId = ContentId,
+                Positioning = options,
+                Behaviors = BehaviorsProvider?.Invoke()
+            });
+
+            // Race guard: user closed while the open was in flight. The JS generation
+            // counter already self-disposed late setups; this is belt-and-braces.
+            if (!IsOpen)
+            {
+                await FloatingService.CloseAsync(PortalId);
+                return;
             }
 
-            // Apply position via JS for initial display
-            await PositioningService.ApplyPositionAsync(_portalContentRef, position, makeVisible: true);
+            if (result.Succeeded)
+            {
+                // Store position in Blazor state so it survives re-renders
+                _positionLeft = result.X;
+                _positionTop = result.Y;
 
-            // Set up auto-update for dynamic positioning (scroll, resize)
-            _positioningCleanup = await PositioningService.AutoUpdateAsync(
-                AnchorElement.Value,
-                _portalContentRef,
-                options);
+                // Notify if placement changed (e.g., flipped from bottom to top)
+                if (_currentPlacement != result.Placement && OnPlacementChanged.HasDelegate)
+                {
+                    _currentPlacement = result.Placement;
+                    await OnPlacementChanged.InvokeAsync(result.Placement);
+                }
+            }
+            else if (!result.Cancelled)
+            {
+                // Real positioning failure (not a close racing in) — show the content
+                // unpositioned so it is never invisible-but-open
+                await ShowElementFallbackAsync();
+            }
         }
         catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException or ObjectDisposedException)
         {
@@ -425,18 +465,14 @@
     }
 
     /// <summary>
-    /// Hides the floating content by disposing positioning, without unregistering the portal.
+    /// Hides the floating content, without unregistering the portal.
     /// Used by ForceMount on close — content stays in DOM but hidden.
+    /// All JS-side cleanups (auto-update, behavior listeners) run inside the
+    /// fire-and-forget close message; no awaited interop round trips remain.
     /// </summary>
     private async Task HideAsync()
     {
-        // Dispose positioning auto-update
-        if (_positioningCleanup != null)
-        {
-            await _positioningCleanup.DisposeAsync();
-            _positioningCleanup = null;
-        }
-
+        await FloatingService.CloseAsync(PortalId);
         _isPositioned = false;
     }
 

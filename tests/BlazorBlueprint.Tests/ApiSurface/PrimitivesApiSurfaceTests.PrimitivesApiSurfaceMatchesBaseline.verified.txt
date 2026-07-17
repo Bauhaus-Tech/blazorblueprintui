@@ -337,7 +337,9 @@
   - AdditionalAttributes : Dictionary<String, Object> [CaptureUnmatchedValues]
   - Align : PopoverAlign
   - AnchorElement : ElementReference?
+  - BehaviorsProvider : Func<FloatingBehaviors>
   - ChildContent : RenderFragment
+  - ContentId : String
   - ForceMount : Boolean
   - IsOpen : Boolean
   - MatchAnchorWidth : Boolean
