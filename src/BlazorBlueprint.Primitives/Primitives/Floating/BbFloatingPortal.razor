@@ -392,9 +392,10 @@
 
             // Race guard: user closed while the open was in flight. The JS generation
             // counter already self-disposed late setups; this is belt-and-braces.
+            // Scoped to this open's generation so it can never tear down a newer open.
             if (!IsOpen)
             {
-                await FloatingService.CloseAsync(PortalId);
+                await FloatingService.CloseAsync(PortalId, result.Generation);
                 return;
             }
 

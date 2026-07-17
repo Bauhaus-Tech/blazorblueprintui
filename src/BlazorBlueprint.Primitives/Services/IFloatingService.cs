@@ -24,7 +24,12 @@ public interface IFloatingService
     /// disconnect/dispose exceptions and never throws.
     /// </summary>
     /// <param name="portalId">The portal identifier passed to <see cref="OpenAsync"/>.</param>
-    public ValueTask CloseAsync(string portalId);
+    /// <param name="generation">
+    /// When set, closes only if the currently open content still belongs to this open
+    /// generation (see <see cref="FloatingOpenResult.Generation"/>) — a stale close can then
+    /// never tear down a newer open on the same portal. Null closes unconditionally.
+    /// </param>
+    public ValueTask CloseAsync(string portalId, long? generation = null);
 }
 
 /// <summary>
@@ -80,6 +85,13 @@ public sealed class FloatingOpenResult
     /// this is also false, a real positioning failure occurred.
     /// </summary>
     public bool Cancelled { get; set; }
+
+    /// <summary>
+    /// The open generation allocated JS-side for this call. Pass it to
+    /// <see cref="IFloatingService.CloseAsync"/> to scope a close to exactly this open,
+    /// making it a no-op if a newer open has since taken over the portal.
+    /// </summary>
+    public long Generation { get; set; }
 
     /// <summary>
     /// Final placement after flip/shift adjustments (e.g. "top-start").

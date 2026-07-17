@@ -1146,7 +1146,7 @@
   - Unregister(String dropdownId) : Void
 
 ### IFloatingService (BlazorBlueprint.Primitives.Services)
-  - CloseAsync(String portalId) : ValueTask
+  - CloseAsync(String portalId, Int64? generation) : ValueTask
   - OpenAsync(FloatingOpenRequest request) : Task<FloatingOpenResult>
 
 ### IFocusManager (BlazorBlueprint.Primitives.Services)

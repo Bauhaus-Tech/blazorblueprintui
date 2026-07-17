@@ -60,7 +60,7 @@ export async function openFloating(options) {
     return !entry || entry.generation !== generation;
   };
 
-  const resultBase = { succeeded: false, cancelled: false, placement: 'bottom', x: 0, y: 0, strategy: 'absolute', width: null };
+  const resultBase = { succeeded: false, cancelled: false, generation, placement: 'bottom', x: 0, y: 0, strategy: 'absolute', width: null };
 
   // Collected outside the try so the catch can dispose partially-wired behaviors
   const cleanups = [];
@@ -166,6 +166,7 @@ export async function openFloating(options) {
     return {
       succeeded: true,
       cancelled: false,
+      generation,
       placement: position.placement,
       x: position.x,
       y: position.y,
@@ -190,10 +191,16 @@ export async function openFloating(options) {
  * Idempotent — closing an unknown or already-closed portal is a no-op. Deleting the
  * entry is what cancels any still-in-flight open for the same portal.
  * @param {string} portalId - The portal identifier passed to openFloating
+ * @param {number|null} generation - When provided, close only if the current entry still
+ *   belongs to this open generation (returned by openFloating). A stale close scoped this
+ *   way can never tear down a newer open that has since taken over the portal.
  */
-export function closeFloating(portalId) {
+export function closeFloating(portalId, generation = null) {
   const entry = registry.get(portalId);
   if (!entry) {
+    return;
+  }
+  if (generation !== null && entry.generation !== generation) {
     return;
   }
   registry.delete(portalId);

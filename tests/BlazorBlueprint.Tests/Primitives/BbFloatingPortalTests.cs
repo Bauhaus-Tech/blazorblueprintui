@@ -105,6 +105,12 @@ public class BbFloatingPortalTests : TestContext
     public void RaceGuardClosesWhenOpenCompletesAfterClose()
     {
         _floatingService.HoldOpen = true;
+        _floatingService.NextResult = new FloatingOpenResult
+        {
+            Succeeded = true,
+            Generation = 7,
+            Placement = "bottom"
+        };
 
         var cut = RenderComponent<PortalTestHost>(parameters => parameters
             .Add(p => p.PortalId, "portal-race")
@@ -116,8 +122,10 @@ public class BbFloatingPortalTests : TestContext
         cut.SetParametersAndRender(parameters => parameters.Add(p => p.IsOpen, false));
         _floatingService.ReleaseOpen();
 
+        // The race-guard close must be scoped to the generation this open created,
+        // so a hypothetical newer open on the same portal can never be torn down
         cut.WaitForAssertion(
-            () => Assert.Contains("portal-race", _floatingService.CloseCalls),
+            () => Assert.Contains(("portal-race", (long?)7), _floatingService.CloseCalls),
             WaitTimeout);
     }
 
@@ -174,8 +182,10 @@ public class BbFloatingPortalTests : TestContext
 
         cut.SetParametersAndRender(parameters => parameters.Add(p => p.IsOpen, false));
 
+        // The normal close path stays generation-agnostic: it must always tear down
+        // whatever is currently open for the portal
         cut.WaitForAssertion(
-            () => Assert.Contains("portal-close", _floatingService.CloseCalls),
+            () => Assert.Contains(("portal-close", (long?)null), _floatingService.CloseCalls),
             WaitTimeout);
     }
 
@@ -188,7 +198,7 @@ public class BbFloatingPortalTests : TestContext
 
         public List<FloatingOpenRequest> OpenRequests { get; } = new();
 
-        public List<string> CloseCalls { get; } = new();
+        public List<(string PortalId, long? Generation)> CloseCalls { get; } = new();
 
         public FloatingOpenResult NextResult { get; set; } = new()
         {
@@ -212,9 +222,9 @@ public class BbFloatingPortalTests : TestContext
             return NextResult;
         }
 
-        public ValueTask CloseAsync(string portalId)
+        public ValueTask CloseAsync(string portalId, long? generation = null)
         {
-            CloseCalls.Add(portalId);
+            CloseCalls.Add((portalId, generation));
             return ValueTask.CompletedTask;
         }
 

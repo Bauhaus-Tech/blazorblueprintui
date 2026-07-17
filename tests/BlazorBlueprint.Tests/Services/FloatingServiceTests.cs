@@ -160,6 +160,7 @@ public class FloatingServiceTests
         {
             Succeeded = true,
             Cancelled = false,
+            Generation = 3,
             Placement = "top-start",
             X = 12.5,
             Y = 34,
@@ -172,6 +173,7 @@ public class FloatingServiceTests
 
         Assert.True(result.Succeeded);
         Assert.False(result.Cancelled);
+        Assert.Equal(3, result.Generation);
         Assert.Equal("top-start", result.Placement);
         Assert.Equal(12.5, result.X);
         Assert.Equal(34, result.Y);
@@ -190,6 +192,21 @@ public class FloatingServiceTests
 
         var close = Assert.Single(jsRuntime.Module.Invocations, i => i.Identifier == "closeFloating");
         Assert.Equal("portal-9", Assert.Single(close.Args));
+    }
+
+    [Fact]
+    public async Task CloseAsyncWithGenerationPassesItToCloseFloating()
+    {
+        var jsRuntime = new FakeJSRuntime();
+        var service = new FloatingService(jsRuntime);
+        await service.OpenAsync(CreateRequest());
+
+        await service.CloseAsync("portal-9", 5);
+
+        var close = Assert.Single(jsRuntime.Module.Invocations, i => i.Identifier == "closeFloating");
+        Assert.Equal(2, close.Args.Length);
+        Assert.Equal("portal-9", close.Args[0]);
+        Assert.Equal(5L, close.Args[1]);
     }
 
     [Fact]
