@@ -11,7 +11,7 @@ const cleanupRegistry = new Map();
 async function loadFloatingUI() {
     if (floatingUI) return floatingUI;
 
-    // Check for preloaded global first (from App.razor script)
+    // Check for preloaded global first (set by portal.js's top-level preload)
     if (window.FloatingUIDOM) {
         floatingUI = window.FloatingUIDOM;
         return floatingUI;
@@ -138,6 +138,24 @@ export async function computePosition(reference, floating, options = {}) {
 }
 
 /**
+ * Reveals a positioned floating element: makes it visible and dispatches the
+ * blazorblueprint:visible event, on the next animation frame so the position
+ * applied just before this call has already been painted.
+ * @param {HTMLElement} floating - The floating element
+ */
+export function reveal(floating) {
+    requestAnimationFrame(() => {
+        // Use setProperty with 'important' to override any CSS animations/transitions
+        floating.style.setProperty('visibility', 'visible', 'important');
+        floating.style.setProperty('opacity', '1', 'important');
+        floating.style.setProperty('pointer-events', 'auto', 'important');
+
+        // Dispatch event to signal element is now visible and positioned
+        floating.dispatchEvent(new CustomEvent('blazorblueprint:visible', { bubbles: true }));
+    });
+}
+
+/**
  * Applies computed position to a floating element.
  * @param {HTMLElement} floating - The floating element
  * @param {Object} position - Position result from computePosition
@@ -158,18 +176,8 @@ export function applyPosition(floating, position, makeVisible = false) {
     });
 
     // If makeVisible is true, show the element after positioning
-    // Set all visibility-related properties to ensure the element is fully visible
     if (makeVisible) {
-        // Use requestAnimationFrame to ensure position is applied before visibility
-        requestAnimationFrame(() => {
-            // Use setProperty with 'important' to override any CSS animations/transitions
-            floating.style.setProperty('visibility', 'visible', 'important');
-            floating.style.setProperty('opacity', '1', 'important');
-            floating.style.setProperty('pointer-events', 'auto', 'important');
-
-            // Dispatch event to signal element is now visible and positioned
-            floating.dispatchEvent(new CustomEvent('blazorblueprint:visible', { bubbles: true }));
-        });
+        reveal(floating);
     }
 }
 

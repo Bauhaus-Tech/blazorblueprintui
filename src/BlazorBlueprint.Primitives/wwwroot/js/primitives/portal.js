@@ -1,6 +1,11 @@
 // Portal rendering helper for Blazor components
 // Assists with rendering content at document body level
 
+// Non-blocking preload of the Floating UI vendor bundle so the first floating
+// component open of a circuit doesn't pay the dynamic import cost.
+// positioning.js checks window.FloatingUIDOM before lazy-importing itself.
+import('../vendor/floating-ui-dom.esm.min.js').then(m => { window.FloatingUIDOM = m; }).catch(() => {});
+
 /**
  * Creates a portal container at document body level if it doesn't exist.
  * @param {string} id - The portal container ID
