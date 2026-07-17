@@ -473,8 +473,10 @@
     /// </summary>
     private async Task HideAsync()
     {
-        await FloatingService.CloseAsync(PortalId);
+        // Flag first: OnAfterRenderAsync runs for every render, and renders landing while
+        // CloseAsync is awaited would otherwise re-enter here and duplicate the close call
         _isPositioned = false;
+        await FloatingService.CloseAsync(PortalId);
     }
 
     /// <summary>
@@ -483,6 +485,8 @@
     /// </summary>
     private async Task CleanupAsync()
     {
+        // Flag first, same re-entrancy reasoning as HideAsync
+        _isMounted = false;
         await HideAsync();
 
         // Unregister portal when content closes or component disposes
@@ -490,8 +494,6 @@
         {
             PortalService.UnregisterPortal(PortalId);
         }
-
-        _isMounted = false;
     }
 
     public async ValueTask DisposeAsync()

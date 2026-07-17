@@ -172,6 +172,30 @@ public class BbFloatingPortalTests : TestContext
             && (invocation.Arguments[0] as string ?? string.Empty).Contains("element-utils", StringComparison.Ordinal);
 
     [Fact]
+    public void RendersDuringInFlightCloseDoNotDuplicateTheCloseCall()
+    {
+        _floatingService.HoldClose = true;
+
+        var cut = RenderComponent<PortalTestHost>(parameters => parameters
+            .Add(p => p.PortalId, "portal-close-once")
+            .Add(p => p.IsOpen, true));
+
+        _floatingService.WaitForOpen(WaitTimeout);
+
+        // Close, then force extra renders while CloseAsync is still awaited —
+        // each render's OnAfterRenderAsync must NOT start another close
+        cut.SetParametersAndRender(parameters => parameters.Add(p => p.IsOpen, false));
+        _floatingService.WaitForClose(WaitTimeout);
+        cut.SetParametersAndRender(parameters => parameters.Add(p => p.IsOpen, false));
+        cut.SetParametersAndRender(parameters => parameters.Add(p => p.IsOpen, false));
+        _floatingService.ReleaseClose();
+
+        cut.WaitForAssertion(
+            () => Assert.Single(_floatingService.CloseCalls, c => c.PortalId == "portal-close-once"),
+            WaitTimeout);
+    }
+
+    [Fact]
     public void CloseInvokesCloseAsyncOnFloatingService()
     {
         var cut = RenderComponent<PortalTestHost>(parameters => parameters
@@ -192,9 +216,15 @@ public class BbFloatingPortalTests : TestContext
     private sealed class FakeFloatingService : IFloatingService, IDisposable
     {
         private readonly SemaphoreSlim _openSignal = new(0);
+        private readonly SemaphoreSlim _closeSignal = new(0);
         private readonly TaskCompletionSource _openGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _closeGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public void Dispose() => _openSignal.Dispose();
+        public void Dispose()
+        {
+            _openSignal.Dispose();
+            _closeSignal.Dispose();
+        }
 
         public List<FloatingOpenRequest> OpenRequests { get; } = new();
 
@@ -209,7 +239,12 @@ public class BbFloatingPortalTests : TestContext
         /// <summary>When true, OpenAsync stalls until <see cref="ReleaseOpen"/> is called.</summary>
         public bool HoldOpen { get; set; }
 
+        /// <summary>When true, CloseAsync stalls until <see cref="ReleaseClose"/> is called.</summary>
+        public bool HoldClose { get; set; }
+
         public void ReleaseOpen() => _openGate.TrySetResult();
+
+        public void ReleaseClose() => _closeGate.TrySetResult();
 
         public async Task<FloatingOpenResult> OpenAsync(FloatingOpenRequest request)
         {
@@ -222,15 +257,24 @@ public class BbFloatingPortalTests : TestContext
             return NextResult;
         }
 
-        public ValueTask CloseAsync(string portalId, long? generation = null)
+        public async ValueTask CloseAsync(string portalId, long? generation = null)
         {
             CloseCalls.Add((portalId, generation));
-            return ValueTask.CompletedTask;
+            _closeSignal.Release();
+            if (HoldClose)
+            {
+                await _closeGate.Task;
+            }
         }
 
         public void WaitForOpen(TimeSpan timeout)
         {
             Assert.True(_openSignal.Wait(timeout), "FloatingService.OpenAsync was not called");
+        }
+
+        public void WaitForClose(TimeSpan timeout)
+        {
+            Assert.True(_closeSignal.Wait(timeout), "FloatingService.CloseAsync was not called");
         }
     }
 
