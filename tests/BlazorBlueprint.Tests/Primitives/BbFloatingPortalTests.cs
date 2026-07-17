@@ -87,6 +87,83 @@ public class BbFloatingPortalTests : TestContext
     }
 
     [Fact]
+    public void ExplicitWrapperIdWinsOverSplattedId()
+    {
+        var cut = RenderComponent<PortalTestHost>(parameters => parameters
+            .Add(p => p.PortalId, "portal-id-precedence")
+            .Add(p => p.SplattedId, "user-supplied-id")
+            .Add(p => p.IsOpen, false));
+
+        cut.WaitForAssertion(() =>
+        {
+            var wrapper = cut.Find("[data-portal-content]");
+            Assert.Equal("portal-id-precedence", wrapper.Id);
+        }, WaitTimeout);
+    }
+
+    [Fact]
+    public void RaceGuardClosesWhenOpenCompletesAfterClose()
+    {
+        _floatingService.HoldOpen = true;
+
+        var cut = RenderComponent<PortalTestHost>(parameters => parameters
+            .Add(p => p.PortalId, "portal-race")
+            .Add(p => p.IsOpen, true));
+
+        _floatingService.WaitForOpen(WaitTimeout);
+
+        // Close while OpenAsync is still in flight, then let it complete
+        cut.SetParametersAndRender(parameters => parameters.Add(p => p.IsOpen, false));
+        _floatingService.ReleaseOpen();
+
+        cut.WaitForAssertion(
+            () => Assert.Contains("portal-race", _floatingService.CloseCalls),
+            WaitTimeout);
+    }
+
+    [Fact]
+    public void RealOpenFailureRunsShowElementFallback()
+    {
+        _floatingService.NextResult = new FloatingOpenResult { Succeeded = false, Cancelled = false };
+
+        var cut = RenderComponent<PortalTestHost>(parameters => parameters
+            .Add(p => p.PortalId, "portal-fallback")
+            .Add(p => p.IsOpen, true));
+
+        _floatingService.WaitForOpen(WaitTimeout);
+
+        // The fallback imports element-utils.js to run showElement
+        cut.WaitForAssertion(
+            () => Assert.Contains(JSInterop.Invocations, ImportsElementUtils),
+            WaitTimeout);
+    }
+
+    [Fact]
+    public async Task CancelledOpenStaysSilent()
+    {
+        _floatingService.NextResult = new FloatingOpenResult { Succeeded = false, Cancelled = true };
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        RenderComponent<PortalTestHost>(parameters => parameters
+            .Add(p => p.PortalId, "portal-cancelled")
+            .Add(p => p.IsOpen, true)
+            .Add(p => p.OnReady, () => ready.TrySetResult()));
+
+        _floatingService.WaitForOpen(WaitTimeout);
+
+        // OnReady fires after the whole setup path ran — the fallback would have run by now
+        await ready.Task.WaitAsync(WaitTimeout);
+
+        // A cancelled open (close raced in) must not trigger the showElement fallback
+        Assert.DoesNotContain(JSInterop.Invocations, ImportsElementUtils);
+    }
+
+    private static bool ImportsElementUtils(JSRuntimeInvocation invocation)
+        => invocation.Identifier == "import"
+            && invocation.Arguments.Count > 0
+            && (invocation.Arguments[0] as string ?? string.Empty).Contains("element-utils", StringComparison.Ordinal);
+
+    [Fact]
     public void CloseInvokesCloseAsyncOnFloatingService()
     {
         var cut = RenderComponent<PortalTestHost>(parameters => parameters
@@ -105,6 +182,7 @@ public class BbFloatingPortalTests : TestContext
     private sealed class FakeFloatingService : IFloatingService, IDisposable
     {
         private readonly SemaphoreSlim _openSignal = new(0);
+        private readonly TaskCompletionSource _openGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public void Dispose() => _openSignal.Dispose();
 
@@ -118,11 +196,20 @@ public class BbFloatingPortalTests : TestContext
             Placement = "bottom"
         };
 
-        public Task<FloatingOpenResult> OpenAsync(FloatingOpenRequest request)
+        /// <summary>When true, OpenAsync stalls until <see cref="ReleaseOpen"/> is called.</summary>
+        public bool HoldOpen { get; set; }
+
+        public void ReleaseOpen() => _openGate.TrySetResult();
+
+        public async Task<FloatingOpenResult> OpenAsync(FloatingOpenRequest request)
         {
             OpenRequests.Add(request);
             _openSignal.Release();
-            return Task.FromResult(NextResult);
+            if (HoldOpen)
+            {
+                await _openGate.Task;
+            }
+            return NextResult;
         }
 
         public ValueTask CloseAsync(string portalId)
@@ -154,6 +241,13 @@ public class BbFloatingPortalTests : TestContext
         [Parameter]
         public EventCallback<string> OnPlacementChanged { get; set; }
 
+        [Parameter]
+        public EventCallback OnReady { get; set; }
+
+        /// <summary>Rendered as a splatted `id` attribute to test explicit-id precedence.</summary>
+        [Parameter]
+        public string? SplattedId { get; set; }
+
         protected override void BuildRenderTree(RenderTreeBuilder builder)
         {
             builder.OpenComponent<BbOverlayPortalHost>(0);
@@ -166,7 +260,12 @@ public class BbFloatingPortalTests : TestContext
             builder.AddComponentParameter(5, "ContentId", ContentId);
             builder.AddComponentParameter(6, "BehaviorsProvider", BehaviorsProvider);
             builder.AddComponentParameter(7, "OnPlacementChanged", OnPlacementChanged);
-            builder.AddComponentParameter(8, "ChildContent", (RenderFragment)(b => b.AddContent(0, "portal content")));
+            builder.AddComponentParameter(8, "OnReady", OnReady);
+            if (SplattedId != null)
+            {
+                builder.AddAttribute(9, "id", SplattedId);
+            }
+            builder.AddComponentParameter(10, "ChildContent", (RenderFragment)(b => b.AddContent(0, "portal content")));
             builder.CloseComponent();
         }
     }

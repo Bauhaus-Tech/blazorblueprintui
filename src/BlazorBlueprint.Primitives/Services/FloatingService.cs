@@ -74,14 +74,22 @@ public class FloatingService : IFloatingService, IAsyncDisposable
     /// <inheritdoc />
     public async ValueTask CloseAsync(string portalId)
     {
+        // If the module was never loaded in this circuit, nothing was ever opened —
+        // avoids importing the module just to close (e.g. disposal after prerender)
+        var module = _module;
+        if (module == null)
+        {
+            return;
+        }
+
         try
         {
-            var module = await GetModuleAsync();
             await module.InvokeVoidAsync("closeFloating", portalId);
         }
-        catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException or ObjectDisposedException)
+        catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException or ObjectDisposedException or InvalidOperationException)
         {
-            // Fire-and-forget: close must never throw during circuit disconnect or disposal
+            // Fire-and-forget: close must never throw — disconnects, disposal, and
+            // prerendering (interop unavailable) are all expected here
         }
     }
 

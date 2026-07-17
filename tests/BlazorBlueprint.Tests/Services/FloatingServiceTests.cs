@@ -184,6 +184,7 @@ public class FloatingServiceTests
     {
         var jsRuntime = new FakeJSRuntime();
         var service = new FloatingService(jsRuntime);
+        await service.OpenAsync(CreateRequest());
 
         await service.CloseAsync("portal-9");
 
@@ -191,12 +192,25 @@ public class FloatingServiceTests
         Assert.Equal("portal-9", Assert.Single(close.Args));
     }
 
+    [Fact]
+    public async Task CloseAsyncWithoutPriorOpenDoesNoInterop()
+    {
+        var jsRuntime = new FakeJSRuntime();
+        var service = new FloatingService(jsRuntime);
+
+        await service.CloseAsync("portal-9");
+
+        Assert.Empty(jsRuntime.Invocations);
+        Assert.Empty(jsRuntime.Module.Invocations);
+    }
+
     public static TheoryData<Exception> SwallowedExceptions() => new()
     {
         new JSDisconnectedException("circuit gone"),
         new JSException("js failure"),
         new TaskCanceledException(),
-        new ObjectDisposedException("module")
+        new ObjectDisposedException("module"),
+        new InvalidOperationException("interop unavailable during prerendering")
     };
 
     [Theory]
@@ -204,8 +218,9 @@ public class FloatingServiceTests
     public async Task CloseAsyncSwallowsExpectedExceptions(Exception exception)
     {
         var jsRuntime = new FakeJSRuntime();
-        jsRuntime.Module.ThrowOnInvoke = exception;
         var service = new FloatingService(jsRuntime);
+        await service.OpenAsync(CreateRequest());
+        jsRuntime.Module.ThrowOnInvoke = exception;
 
         await service.CloseAsync("portal-9");
     }

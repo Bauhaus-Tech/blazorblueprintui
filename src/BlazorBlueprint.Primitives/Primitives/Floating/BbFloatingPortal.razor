@@ -467,8 +467,8 @@
     /// <summary>
     /// Hides the floating content, without unregistering the portal.
     /// Used by ForceMount on close — content stays in DOM but hidden.
-    /// All JS-side cleanups (auto-update, behavior listeners) run inside the
-    /// fire-and-forget close message; no awaited interop round trips remain.
+    /// All JS-side cleanups (auto-update, behavior listeners) run inside the single
+    /// close message; the one awaited hop is the invocation ack — no dispose chain.
     /// </summary>
     private async Task HideAsync()
     {

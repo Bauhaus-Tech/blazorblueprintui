@@ -60,12 +60,19 @@ export async function openFloating(options) {
     return !entry || entry.generation !== generation;
   };
 
-  const resultBase = { succeeded: false, cancelled: false, placement: null, x: 0, y: 0, strategy: null, width: null };
+  const resultBase = { succeeded: false, cancelled: false, placement: 'bottom', x: 0, y: 0, strategy: 'absolute', width: null };
+
+  // Collected outside the try so the catch can dispose partially-wired behaviors
+  const cleanups = [];
 
   try {
     if (contentId) {
-      // Cheap safety: the element is normally already in the DOM after the portal render
-      await waitForElement(contentId, 200);
+      // Cheap safety: the element is normally already in the DOM after the portal render.
+      // waitForElement returns a boolean — a timeout must be a real failure, otherwise the
+      // open would report success with every behavior silently skipped.
+      if (!(await waitForElement(contentId, 200))) {
+        throw new Error(`content element '${contentId}' not found within 200ms`);
+      }
       if (isCancelled()) {
         return { ...resultBase, cancelled: true };
       }
@@ -99,8 +106,6 @@ export async function openFloating(options) {
     if (contentEl) {
       contentEl.setAttribute('data-side', baseSide(position.placement));
     }
-
-    const cleanups = [];
 
     if (contentEl && behaviors) {
       if (behaviors.clickOutside) {
@@ -169,9 +174,11 @@ export async function openFloating(options) {
     };
   } catch (error) {
     console.error(`floating-open: open failed for portal '${portalId}':`, error);
+    // Dispose everything wired so far — the local array holds cleanups that were
+    // never transferred to the registry entry
+    runCleanups(cleanups);
     const entry = registry.get(portalId);
     if (entry && entry.generation === generation) {
-      runCleanups(entry.cleanups);
       registry.delete(portalId);
     }
     return resultBase;
