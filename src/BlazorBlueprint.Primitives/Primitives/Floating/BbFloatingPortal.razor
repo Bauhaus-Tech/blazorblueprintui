@@ -485,15 +485,17 @@
     /// </summary>
     private async Task CleanupAsync()
     {
-        // Flag first, same re-entrancy reasoning as HideAsync
+        // Flag first, same re-entrancy reasoning as HideAsync. Unregister (in-process)
+        // must also happen before the awaited close: a reopen landing during that await
+        // re-registers the portal, and a post-await unregister would tear down the
+        // portal the reopen just mounted, leaving it open-but-invisible.
         _isMounted = false;
-        await HideAsync();
-
-        // Unregister portal when content closes or component disposes
         if (!string.IsNullOrEmpty(PortalId))
         {
             PortalService.UnregisterPortal(PortalId);
         }
+
+        await HideAsync();
     }
 
     public async ValueTask DisposeAsync()

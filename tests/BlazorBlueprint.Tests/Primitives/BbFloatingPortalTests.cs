@@ -196,6 +196,33 @@ public class BbFloatingPortalTests : TestContext
     }
 
     [Fact]
+    public void ReopenDuringInFlightCloseKeepsPortalContentMounted()
+    {
+        _floatingService.HoldClose = true;
+
+        // ForceMount=false — the unmount-on-close path (Select's mode): closing runs
+        // CleanupAsync, which unregisters the portal from PortalService
+        var cut = RenderComponent<PortalTestHost>(parameters => parameters
+            .Add(p => p.PortalId, "portal-reopen-mid-close")
+            .Add(p => p.ForceMount, false)
+            .Add(p => p.IsOpen, true));
+
+        _floatingService.WaitForOpen(WaitTimeout);
+
+        // Close, then reopen while CloseAsync is still awaited. The close continuation
+        // must not unregister the portal the reopen just registered.
+        cut.SetParametersAndRender(parameters => parameters.Add(p => p.IsOpen, false));
+        _floatingService.WaitForClose(WaitTimeout);
+        cut.SetParametersAndRender(parameters => parameters.Add(p => p.IsOpen, true));
+        _floatingService.WaitForOpen(WaitTimeout);
+        _floatingService.ReleaseClose();
+
+        cut.WaitForAssertion(
+            () => Assert.NotNull(cut.Find("[data-portal-content]")),
+            WaitTimeout);
+    }
+
+    [Fact]
     public void CloseInvokesCloseAsyncOnFloatingService()
     {
         var cut = RenderComponent<PortalTestHost>(parameters => parameters
@@ -287,6 +314,9 @@ public class BbFloatingPortalTests : TestContext
         public string PortalId { get; set; } = "test-portal";
 
         [Parameter]
+        public bool ForceMount { get; set; } = true;
+
+        [Parameter]
         public string? ContentId { get; set; }
 
         [Parameter]
@@ -310,6 +340,7 @@ public class BbFloatingPortalTests : TestContext
             builder.OpenComponent<BbFloatingPortal>(1);
             builder.AddComponentParameter(2, "PortalId", PortalId);
             builder.AddComponentParameter(3, "IsOpen", IsOpen);
+            builder.AddComponentParameter(11, "ForceMount", ForceMount);
             builder.AddComponentParameter(4, "AnchorElement", (ElementReference?)new ElementReference($"anchor-{PortalId}"));
             builder.AddComponentParameter(5, "ContentId", ContentId);
             builder.AddComponentParameter(6, "BehaviorsProvider", BehaviorsProvider);
