@@ -248,6 +248,44 @@
         <CodeBlock Source="Components/DropdownMenu/checkbox.txt" />
     </section>
 
+    <!-- Match Trigger Width -->
+    <section class="space-y-4">
+        <h2 class="text-2xl font-semibold">Match Trigger Width</h2>
+        <p class="text-sm text-muted-foreground">
+            With <code class="text-xs bg-muted px-1 py-0.5 rounded">MatchTriggerWidth</code> the menu
+            widens to the trigger. The width stays correct after an in-menu interaction re-renders
+            the content (toggle a checkbox) and while the trigger is resized.
+        </p>
+
+        <div class="flex items-start gap-4">
+            <BbDropdownMenu>
+                <BbDropdownMenuTrigger AsChild="false" Class="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 border border-input bg-background hover:bg-accent hover:text-accent-foreground h-10 px-4 py-2 w-72">
+                    Wide Trigger — Match Width
+                </BbDropdownMenuTrigger>
+                <BbDropdownMenuContent MatchTriggerWidth="true">
+                    <BbDropdownMenuLabel>Toolbars</BbDropdownMenuLabel>
+                    <BbDropdownMenuSeparator />
+                    <BbDropdownMenuCheckboxItem @bind-Checked="matchWidthStatusBar">
+                        Status Bar
+                    </BbDropdownMenuCheckboxItem>
+                    <BbDropdownMenuCheckboxItem @bind-Checked="matchWidthActivityBar">
+                        Activity Bar
+                    </BbDropdownMenuCheckboxItem>
+                    <BbDropdownMenuCheckboxItem @bind-Checked="matchWidthMinimap">
+                        Minimap
+                    </BbDropdownMenuCheckboxItem>
+                </BbDropdownMenuContent>
+            </BbDropdownMenu>
+
+            <div class="text-sm space-y-1">
+                <p>Status Bar: <strong>@(matchWidthStatusBar ? "Visible" : "Hidden")</strong></p>
+                <p>Activity Bar: <strong>@(matchWidthActivityBar ? "Visible" : "Hidden")</strong></p>
+                <p>Minimap: <strong>@(matchWidthMinimap ? "Visible" : "Hidden")</strong></p>
+            </div>
+        </div>
+        <CodeBlock Source="Components/DropdownMenu/match-trigger-width.txt" />
+    </section>
+
     <!-- Icon Shorthand -->
     <section class="space-y-4">
         <h2 class="text-2xl font-semibold">Icon Shorthand</h2>
@@ -536,6 +574,11 @@
     private bool showActivityBar = true;
     private bool showPanel = false;
     private bool fullScreen = false;
+
+    // Match-trigger-width section state (independent so toggling re-renders that menu)
+    private bool matchWidthStatusBar = true;
+    private bool matchWidthActivityBar = false;
+    private bool matchWidthMinimap = false;
 
     // Individual handlers for each section
     private void HandleBasicAction(string action) => basicAction = action;
