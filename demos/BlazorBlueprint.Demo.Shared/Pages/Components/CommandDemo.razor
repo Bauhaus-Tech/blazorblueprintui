@@ -680,6 +680,9 @@
                 <ApiParameter Name="Class" Type="string?" Default="null">
                     Additional CSS classes for the input.
                 </ApiParameter>
+                <ApiParameter Name="AdditionalAttributes" Type="IReadOnlyDictionary&lt;string, object&gt;?" Default="null">
+                    Extra attributes splatted onto the underlying input element (e.g. <code>data-autofocus</code> so a floating portal focuses the input JS-side on reveal).
+                </ApiParameter>
             </ApiReference>
 
             <ApiReference ComponentName="CommandList">

@@ -28,11 +28,12 @@
                     <path d="m6 9 6 6 6-6" />
                 </svg>
             </BbPopoverTrigger>
-            <BbPopoverContent Side="@PopoverSide.Bottom" Align="@PopoverAlign.Start" MatchTriggerWidth="@MatchTriggerWidth" OnContentReady="@HandleContentReady" Class="@(MatchTriggerWidth ? "!p-0" : $"{PopoverWidth} !p-0")">
+            <BbPopoverContent Side="@PopoverSide.Bottom" Align="@PopoverAlign.Start" MatchTriggerWidth="@MatchTriggerWidth" Class="@(MatchTriggerWidth ? "!p-0" : $"{PopoverWidth} !p-0")">
                 @* Re-cascade through the portal so ComboboxItem can resolve the CascadingParameter *@
                 <CascadingValue Value="this" IsFixed="true">
                 <BbCommand SearchQuery="@SearchQuery" SearchQueryChanged="@HandleSearchQueryChanged" FilterFunction="@_filterFunction">
-                    <BbCommandInput @ref="_commandInputRef" Placeholder="@EffectiveSearchPlaceholder" />
+                    @* data-autofocus → portal.js focuses the input JS-side on reveal (zero interop) *@
+                    <BbCommandInput Placeholder="@EffectiveSearchPlaceholder" data-autofocus="true" />
                     <BbCommandList OnLoadMore="@OnLoadMore" IsLoading="@IsLoading" EndOfListMessage="@EndOfListMessage">
                         <BbCommandEmpty>@EffectiveEmptyMessage</BbCommandEmpty>
                         @if (Options is not null)

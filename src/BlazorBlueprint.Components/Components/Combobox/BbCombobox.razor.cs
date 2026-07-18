@@ -282,16 +282,6 @@ public partial class BbCombobox<TValue> : ComponentBase
     private bool _isOpen { get; set; }
 
     /// <summary>
-    /// Reference to the CommandInput for focus management.
-    /// </summary>
-    private BbCommandInput? _commandInputRef;
-
-    /// <summary>
-    /// Tracks whether focus has been done for the current open.
-    /// </summary>
-    private bool _focusDone;
-
-    /// <summary>
     /// Whether the next controlled close should return focus to the trigger. Set true on
     /// selection (intentional close) and reset on open. Bound to the popover's RestoreFocusOnClose.
     /// </summary>
@@ -380,39 +370,9 @@ public partial class BbCombobox<TValue> : ComponentBase
     }
 
     /// <summary>
-    /// Handles the popover content ready event to focus the search input.
-    /// This is called when the popover is fully positioned and visible.
-    /// </summary>
-    private async Task HandleContentReady()
-    {
-        // Guard against multiple calls per open
-        if (_focusDone)
-        {
-            return;
-        }
-
-        _focusDone = true;
-
-        if (_commandInputRef == null)
-        {
-            return;
-        }
-
-        try
-        {
-            // Small delay to let browser finish processing DOM changes
-            await Task.Delay(50);
-            await _commandInputRef.FocusAsync();
-        }
-        catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException)
-        {
-            // Expected during circuit disconnect or disposal
-        }
-    }
-
-    /// <summary>
     /// Handles the open state change of the popover.
-    /// Resets focus tracking and search query when the popover closes.
+    /// Resets search query when the popover closes.
+    /// The search input is focused JS-side on reveal via <c>data-autofocus</c> — no interop here.
     /// </summary>
     /// <param name="isOpen">Whether the popover is now open.</param>
     private async Task HandleOpenChanged(bool isOpen)
@@ -426,8 +386,6 @@ public partial class BbCombobox<TValue> : ComponentBase
         }
         if (!isOpen)
         {
-            _focusDone = false; // Reset for next open
-
             // Reset search query and notify the consumer so it can reload
             // the default dataset (e.g. initial top-N results) for the next open.
             SearchQuery = string.Empty;
@@ -470,7 +428,6 @@ public partial class BbCombobox<TValue> : ComponentBase
         // next Tab restarts from the top of the document).
         _restoreFocusOnClose = true;
         _isOpen = false;
-        // Note: _focusDone is reset by HandleOpenChanged
     }
 
     /// <summary>

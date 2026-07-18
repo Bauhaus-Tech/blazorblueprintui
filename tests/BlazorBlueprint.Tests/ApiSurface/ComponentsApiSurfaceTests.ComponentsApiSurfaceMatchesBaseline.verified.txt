@@ -596,6 +596,7 @@
   - Context : CommandContext [CascadingParameter]
 
 ### BbCommandInput (BlazorBlueprint.Components)
+  - AdditionalAttributes : IReadOnlyDictionary<String, Object> [CaptureUnmatchedValues]
   - AutoFocus : Boolean
   - Class : String
   - DebounceInterval : Int32

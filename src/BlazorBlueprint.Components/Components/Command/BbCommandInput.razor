@@ -26,7 +26,8 @@
            role="combobox"
            aria-autocomplete="list"
            aria-expanded="true"
-           aria-controls="@Context?.ListId" />
+           aria-controls="@Context?.ListId"
+           @attributes="AdditionalAttributes" />
 </div>
 
 @code {
@@ -60,6 +61,13 @@
     /// </summary>
     [Parameter]
     public bool AutoFocus { get; set; }
+
+    /// <summary>
+    /// Additional attributes splatted onto the underlying input element. Enables passing
+    /// e.g. <c>data-autofocus</c> so a floating portal focuses the input JS-side on reveal.
+    /// </summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
 
     /// <summary>
     /// Gets or sets whether debounce is disabled. When false (default), input is debounced.
