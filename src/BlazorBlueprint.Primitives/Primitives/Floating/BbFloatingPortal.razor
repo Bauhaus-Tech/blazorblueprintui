@@ -152,6 +152,11 @@
     // Store computed position so it survives Blazor re-renders
     private double _positionLeft = 0;
     private double _positionTop = 0;
+
+    // When MatchAnchorWidth, the JS size middleware writes width inline on this wrapper
+    // element — the same element whose style Blazor re-renders. We store the width the
+    // open returned and reproduce it in GetInitialStyle() so a re-render can't wipe it.
+    private double? _matchedWidth;
     private string _currentPlacement = "";
 
     protected override void OnInitialized()
@@ -419,6 +424,11 @@
                 _positionLeft = result.X;
                 _positionTop = result.Y;
 
+                // Reproduce the JS-written width in our own style when matching the anchor,
+                // so a post-open re-render doesn't clobber it (auto-update keeps resizing
+                // live in JS between renders)
+                _matchedWidth = MatchAnchorWidth ? result.Width : null;
+
                 // Notify if placement changed (e.g., flipped from bottom to top)
                 if (_currentPlacement != result.Placement && OnPlacementChanged.HasDelegate)
                 {
@@ -467,8 +477,15 @@
         // This prevents the content from "closing" when parent components re-render
         // Invariant culture so decimal coordinates always use a dot — locales with a
         // decimal comma (e.g. de-DE) would otherwise produce invalid CSS (issue #374)
-        return FormattableString.Invariant(
+        var style = FormattableString.Invariant(
             $"position: {Strategy.ToValue()}; z-index: {ZIndex}; left: {_positionLeft}px; top: {_positionTop}px; opacity: 1; visibility: visible;");
+
+        if (MatchAnchorWidth && _matchedWidth.HasValue)
+        {
+            style += FormattableString.Invariant($" width: {_matchedWidth.Value}px;");
+        }
+
+        return style;
     }
 
     private string GetMergedStyle()
@@ -494,6 +511,7 @@
         // Flag first: OnAfterRenderAsync runs for every render, and renders landing while
         // CloseAsync is awaited would otherwise re-enter here and duplicate the close call
         _isPositioned = false;
+        _matchedWidth = null;
         await FloatingService.CloseAsync(PortalId);
     }
 

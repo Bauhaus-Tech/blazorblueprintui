@@ -263,6 +263,64 @@ public class BbFloatingPortalTests : TestContext
     }
 
     [Fact]
+    public async Task MatchAnchorWidthRendersResultWidthIntoStyle()
+    {
+        _floatingService.NextResult = new FloatingOpenResult
+        {
+            Succeeded = true,
+            Placement = "bottom",
+            X = 10,
+            Y = 20,
+            Width = 250
+        };
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var cut = RenderComponent<PortalTestHost>(parameters => parameters
+            .Add(p => p.PortalId, "portal-width")
+            .Add(p => p.MatchAnchorWidth, true)
+            .Add(p => p.IsOpen, true)
+            .Add(p => p.OnReady, () => ready.TrySetResult()));
+
+        _floatingService.WaitForOpen(WaitTimeout);
+        await ready.Task.WaitAsync(WaitTimeout);
+
+        // The clobber scenario: a Blazor re-render after the JS size middleware wrote width
+        // inline on the wrapper. C# must reproduce the result width or that re-render wipes it.
+        cut.SetParametersAndRender(parameters => parameters.Add(p => p.IsOpen, true));
+
+        var wrapper = cut.Find("[data-portal-content]");
+        Assert.Contains("width: 250px", wrapper.GetAttribute("style"));
+    }
+
+    [Fact]
+    public async Task WithoutMatchAnchorWidthNoWidthInStyle()
+    {
+        // A width is returned but not requested — it must not leak into the style
+        _floatingService.NextResult = new FloatingOpenResult
+        {
+            Succeeded = true,
+            Placement = "bottom",
+            X = 10,
+            Y = 20,
+            Width = 250
+        };
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var cut = RenderComponent<PortalTestHost>(parameters => parameters
+            .Add(p => p.PortalId, "portal-nowidth")
+            .Add(p => p.MatchAnchorWidth, false)
+            .Add(p => p.IsOpen, true)
+            .Add(p => p.OnReady, () => ready.TrySetResult()));
+
+        _floatingService.WaitForOpen(WaitTimeout);
+        await ready.Task.WaitAsync(WaitTimeout);
+        cut.SetParametersAndRender(parameters => parameters.Add(p => p.IsOpen, true));
+
+        var wrapper = cut.Find("[data-portal-content]");
+        Assert.DoesNotContain("width:", wrapper.GetAttribute("style"));
+    }
+
+    [Fact]
     public void CloseInvokesCloseAsyncOnFloatingService()
     {
         var cut = RenderComponent<PortalTestHost>(parameters => parameters
@@ -357,6 +415,9 @@ public class BbFloatingPortalTests : TestContext
         public bool ForceMount { get; set; } = true;
 
         [Parameter]
+        public bool MatchAnchorWidth { get; set; }
+
+        [Parameter]
         public string? ContentId { get; set; }
 
         [Parameter]
@@ -381,6 +442,7 @@ public class BbFloatingPortalTests : TestContext
             builder.AddComponentParameter(2, "PortalId", PortalId);
             builder.AddComponentParameter(3, "IsOpen", IsOpen);
             builder.AddComponentParameter(11, "ForceMount", ForceMount);
+            builder.AddComponentParameter(12, "MatchAnchorWidth", MatchAnchorWidth);
             builder.AddComponentParameter(4, "AnchorElement", (ElementReference?)new ElementReference($"anchor-{PortalId}"));
             builder.AddComponentParameter(5, "ContentId", ContentId);
             builder.AddComponentParameter(6, "BehaviorsProvider", BehaviorsProvider);
