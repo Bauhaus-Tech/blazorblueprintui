@@ -36,9 +36,9 @@
             </BbButton>
         }
     </BbPopoverTrigger>
-    <BbPopoverContent Class="w-auto p-0" Align="PopoverAlign.Start" OnContentReady="@HandleContentReady">
-        <BbCalendar @ref="_calendar"
-                  Selected="@Value"
+    @* Active day carries data-autofocus → portal.js focuses it JS-side on reveal (zero interop) *@
+    <BbPopoverContent Class="w-auto p-0" Align="PopoverAlign.Start">
+        <BbCalendar Selected="@Value"
                   SelectedChanged="@HandleDateSelected"
                   MinDate="@MinDate"
                   MaxDate="@MaxDate"
@@ -53,8 +53,6 @@
     private const string IsoInputFormat = "yyyy-MM-dd";
 
     private bool _isOpen;
-    private BbCalendar? _calendar;
-    private bool _focusDone;
     private FieldIdentifier _fieldIdentifier;
     private EditContext? _editContext;
     private string? _inputText;
@@ -282,29 +280,8 @@
 
     private void HandleOpenChanged(bool isOpen)
     {
+        // The active day is focused JS-side via data-autofocus on reveal — no interop here.
         _isOpen = isOpen;
-
-        // Re-arm focus-on-open every time the popover opens, so the active day is
-        // focused again on the next open regardless of how the previous one closed
-        // (selecting a date closes via _isOpen directly, bypassing this callback).
-        if (isOpen)
-        {
-            _focusDone = false;
-        }
-    }
-
-    private async Task HandleContentReady()
-    {
-        // Move focus into the calendar once the popover is positioned, so the active
-        // day is focused and arrow-key navigation works immediately on open. Guard so
-        // a repositioning re-fire doesn't yank focus back from where the user navigated.
-        if (_focusDone || _calendar is null)
-        {
-            return;
-        }
-
-        _focusDone = true;
-        await _calendar.FocusActiveDayAsync();
     }
 
     /// <summary>

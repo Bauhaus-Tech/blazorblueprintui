@@ -24,8 +24,6 @@ namespace BlazorBlueprint.Components;
 public partial class BbDateTimePicker : ComponentBase
 {
     private bool _isOpen;
-    private BbCalendar? _calendar;
-    private bool _focusDone;
     private int _internalHour;
     private int _internalMinute;
     private int _internalSecond;
@@ -210,28 +208,8 @@ public partial class BbDateTimePicker : ComponentBase
 
     private void HandleOpenChanged(bool isOpen)
     {
+        // The active day is focused JS-side via data-autofocus on reveal — no interop here.
         _isOpen = isOpen;
-
-        // Re-arm focus-on-open every time the popover opens, so the active day is
-        // focused again on the next open regardless of how the previous one closed.
-        if (isOpen)
-        {
-            _focusDone = false;
-        }
-    }
-
-    private async Task HandleContentReady()
-    {
-        // Move focus into the calendar once the popover is positioned, so the active
-        // day is focused and arrow-key navigation works immediately on open. Guard so
-        // a repositioning re-fire doesn't yank focus back from where the user navigated.
-        if (_focusDone || _calendar is null)
-        {
-            return;
-        }
-
-        _focusDone = true;
-        await _calendar.FocusActiveDayAsync();
     }
 
     private async Task SetValue(DateTime? value)
