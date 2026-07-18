@@ -490,14 +490,10 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
                 $"{Id}-search",
                 $"{Id}-listbox");
         }
-        catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException)
+        catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException or InvalidOperationException or JSException)
         {
-            // Expected during circuit disconnect or disposal
-            _jsSetupDone = false;
-        }
-        catch (InvalidOperationException)
-        {
-            // JS interop not available during prerendering
+            // JS interop unavailable (circuit disconnect, disposal, prerendering) or the JS
+            // setup call itself failed — reset so the next open retries.
             _jsSetupDone = false;
         }
     }
