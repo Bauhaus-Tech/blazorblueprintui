@@ -482,7 +482,12 @@
 
         if (MatchAnchorWidth && _matchedWidth.HasValue)
         {
-            style += FormattableString.Invariant($" width: {_matchedWidth.Value}px;");
+            // Reproduce all three properties the Floating-UI size middleware writes on the
+            // wrapper (positioning.js: width/minWidth/maxWidth = reference width), so a
+            // re-render can't leave the panel without its min/max width until the next
+            // auto-update pass
+            var w = _matchedWidth.Value;
+            style += FormattableString.Invariant($" width: {w}px; min-width: {w}px; max-width: {w}px;");
         }
 
         return style;

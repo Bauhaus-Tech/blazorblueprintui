@@ -147,6 +147,20 @@ public class BbDropdownMenuContentTests : TestContext
         _ = refs[2].Value; // throws ObjectDisposedException if a close path disposed it
     }
 
+    [Fact]
+    public void OpenRendersExactlyOneDataAutofocusTarget()
+    {
+        var (cut, context) = RenderDropdown();
+
+        Open(cut, context, expectedOpens: 1);
+
+        // The portal.js observer focuses the single [data-autofocus] on reveal — a second
+        // target would make first-item focus ambiguous (§7 invariant). It must be the menu.
+        var autofocus = cut.FindAll("[data-autofocus]");
+        Assert.Single(autofocus);
+        Assert.Equal("menu", autofocus[0].GetAttribute("role"));
+    }
+
     private static bool InvokesModule(JSRuntimeInvocation invocation, string moduleFileName)
         => invocation.Identifier == "import"
             && invocation.Arguments.Count > 0

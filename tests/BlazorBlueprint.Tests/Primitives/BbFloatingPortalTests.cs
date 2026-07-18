@@ -289,7 +289,11 @@ public class BbFloatingPortalTests : TestContext
         cut.SetParametersAndRender(parameters => parameters.Add(p => p.IsOpen, true));
 
         var wrapper = cut.Find("[data-portal-content]");
-        Assert.Contains("width: 250px", wrapper.GetAttribute("style"));
+        var style = wrapper.GetAttribute("style");
+        // All three properties the size middleware writes must be reproduced, not just width
+        Assert.Contains("width: 250px", style);
+        Assert.Contains("min-width: 250px", style);
+        Assert.Contains("max-width: 250px", style);
     }
 
     [Fact]
