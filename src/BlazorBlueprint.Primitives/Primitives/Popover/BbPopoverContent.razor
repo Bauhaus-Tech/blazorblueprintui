@@ -2,19 +2,22 @@
 @using System.ComponentModel
 @using BlazorBlueprint.Primitives.Floating
 @using BlazorBlueprint.Primitives.Services
-@inject IJSRuntime JSRuntime
+@using Microsoft.JSInterop
 @inject IFocusManager FocusManager
 @implements IAsyncDisposable
 
 @*
     PopoverContent is the main content container for the popover.
     Uses FloatingPortal for portal/positioning infrastructure.
-    Maintains Popover-specific behavior: click-outside, escape key, ARIA attributes.
+    Click-outside is declared via BehaviorsProvider and wired JS-side inside the single
+    batched open; Escape stays a Blazor @onkeydown (user-initiated, close path).
 *@
 
 <BbFloatingPortal IsOpen="@(Context.IsOpen && Context.State.TriggerElement.HasValue)"
                 AnchorElement="@Context.State.TriggerElement"
                 PortalId="@_portalId"
+                ContentId="@Context.ContentId"
+                BehaviorsProvider="@BuildBehaviors"
                 Side="@Side"
                 Align="@Align"
                 Offset="@Offset"
@@ -138,8 +141,6 @@
     [Parameter]
     public EventCallback OnContentReady { get; set; }
 
-    private IJSObjectReference? _clickOutsideModule;
-    private IJSObjectReference? _clickOutsideCleanup;
     private DotNetObjectReference<BbPopoverContent>? _dotNetRef;
     private bool _disposed = false;
     private string _portalId = "";
@@ -155,8 +156,34 @@
 
         _portalId = $"popover-portal-{Context.ContentId}";
 
+        // Component-scoped, not open-scoped: BehaviorsProvider serializes this ref on every
+        // open, so it is created once and disposed only in DisposeAsync — never on close
+        _dotNetRef = DotNetObjectReference.Create(this);
+
         // Subscribe to context changes
         Context.OnStateChanged += HandleContextStateChanged;
+    }
+
+    /// <summary>
+    /// Declares the behaviors FloatingPortal wires JS-side inside the single batched open.
+    /// Only click-outside — Escape is a Blazor @onkeydown on the content element.
+    /// </summary>
+    private FloatingBehaviors? BuildBehaviors()
+    {
+        if (!CloseOnClickOutside || _dotNetRef == null)
+        {
+            return null;
+        }
+
+        return new FloatingBehaviors
+        {
+            ClickOutside = new FloatingClickOutsideBehavior
+            {
+                DotNetRef = _dotNetRef,
+                MethodName = "JsOnClickOutside",
+                ExcludeElementId = Context.TriggerId
+            }
+        };
     }
 
     private RenderFragment RenderPopoverContent() => __builder =>
@@ -174,18 +201,13 @@
 
     private void HandlePlacementChanged(string placement)
     {
+        // EventCallback already triggers a re-render — no explicit StateHasChanged needed
         _actualPlacement = string.IsNullOrEmpty(placement) ? "bottom" : placement.Split('-')[0];
-        StateHasChanged();
     }
 
     private async Task HandleFloatingReady()
     {
-        // Set up click-outside detection
-        if (CloseOnClickOutside)
-        {
-            await SetupClickOutsideAsync();
-        }
-
+        // Click-outside is now wired JS-side by the batched open; only C# state work remains.
         // Notify subscribers that content is ready (for focus management, etc.)
         Context.NotifyContentReady();
 
@@ -193,35 +215,6 @@
         if (OnContentReady.HasDelegate)
         {
             await OnContentReady.InvokeAsync();
-        }
-    }
-
-    private async Task SetupClickOutsideAsync()
-    {
-        try
-        {
-            _clickOutsideModule = await JSRuntime.InvokeAsync<IJSObjectReference>(
-                "import", "./_content/BlazorBlueprint.Primitives/js/primitives/click-outside.js");
-
-            _dotNetRef = DotNetObjectReference.Create(this);
-
-            // Use ID-based lookup instead of ElementReference
-            // This ensures we always reference the current DOM element, not a stale one
-            // that may have been replaced during Blazor re-renders
-            _clickOutsideCleanup = await _clickOutsideModule.InvokeAsync<IJSObjectReference>(
-                "onClickOutsideByIds",
-                Context.ContentId,      // Element ID (not ElementReference)
-                _dotNetRef,
-                "JsOnClickOutside",
-                Context.TriggerId);     // Trigger ID (not ElementReference)
-        }
-        catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException or ObjectDisposedException)
-        {
-            // Expected during circuit disconnect or module loading failure
-        }
-        catch (InvalidOperationException)
-        {
-            // JS interop not available during prerendering
         }
     }
 
@@ -256,14 +249,15 @@
         {
             if (!Context.IsOpen)
             {
-                // Capture both the trigger ref and the restore flag before teardown.
+                // Capture both the trigger ref and the restore flag before yielding.
                 var trigger = Context.State.TriggerElement;
                 var shouldRestoreFocus = Context.State.RestoreFocusOnClose;
 
-                await CleanupAsync();
+                // JS-side click-outside teardown runs inside FloatingPortal's close message;
+                // nothing to clean up here.
                 StateHasChanged();
 
-                // Restore focus to the trigger AFTER cleanup so the now-unmounted popover
+                // Restore focus to the trigger AFTER close so the now-unmounted popover
                 // isn't the active element when the user next presses Tab. Only restore
                 // for intentional closes (Escape) — click-outside leaves focus where the
                 // user clicked.
@@ -302,54 +296,19 @@
         }
     }
 
-    private async Task CleanupAsync()
-    {
-        // Remove click-outside listener by invoking dispose method
-        if (_clickOutsideCleanup != null)
-        {
-            try
-            {
-                await _clickOutsideCleanup.InvokeVoidAsync("dispose");
-                await _clickOutsideCleanup.DisposeAsync();
-            }
-            catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException or ObjectDisposedException)
-            {
-                // Cleanup may already be disposed or circuit disconnected
-            }
-            _clickOutsideCleanup = null;
-        }
-
-        // Dispose DotNetObjectReference to prevent stale callbacks
-        if (_dotNetRef != null)
-        {
-            _dotNetRef.Dispose();
-            _dotNetRef = null;
-        }
-    }
-
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         _disposed = true;
 
-        await CleanupAsync();
-
-        if (_clickOutsideModule != null)
-        {
-            try
-            {
-                await _clickOutsideModule.DisposeAsync();
-            }
-            catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException)
-            {
-                // Expected during circuit disconnect
-            }
-        }
-
+        // JS-side listeners are torn down by FloatingPortal's close/dispose path;
+        // the only component-owned resource is the DotNetObjectReference.
         _dotNetRef?.Dispose();
 
         if (Context != null)
         {
             Context.OnStateChanged -= HandleContextStateChanged;
         }
+
+        return ValueTask.CompletedTask;
     }
 }
