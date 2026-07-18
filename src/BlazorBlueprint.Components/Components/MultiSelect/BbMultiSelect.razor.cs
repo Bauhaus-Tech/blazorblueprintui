@@ -24,7 +24,6 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
     private DotNetObjectReference<BbMultiSelect<TValue>>? _dotNetRef;
     private ElementReference _searchInputRef;
     private bool _jsSetupDone;
-    private bool _focusDone;
 
     // ShouldRender tracking fields
     private bool _parametersChanged;
@@ -375,42 +374,10 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        // Setup JS when popover opens
-        if (_isOpen && !_jsSetupDone)
-        {
-            _jsSetupDone = true;
-
-            try
-            {
-                _multiSelectModule = await JSRuntime.InvokeAsync<IJSObjectReference>(
-                    "import", "./_content/BlazorBlueprint.Components/js/multiselect.js");
-
-                _dotNetRef = DotNetObjectReference.Create(this);
-
-                await _multiSelectModule.InvokeVoidAsync(
-                    "setupMultiSelectInput",
-                    _searchInputRef,
-                    _dotNetRef,
-                    $"{Id}-search",
-                    $"{Id}-listbox");
-            }
-            catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException)
-            {
-                // Expected during circuit disconnect
-                _jsSetupDone = false;
-                _dotNetRef?.Dispose();
-                _dotNetRef = null;
-            }
-            catch (InvalidOperationException)
-            {
-                // JS interop not available during prerendering
-                _jsSetupDone = false;
-                _dotNetRef?.Dispose();
-                _dotNetRef = null;
-            }
-        }
-        // Cleanup JS when popover closes
-        else if (!_isOpen && _jsSetupDone)
+        // Keyboard wiring is done in HandleContentReady (fired when the portal-rendered
+        // search input is actually in the DOM, so _searchInputRef resolves). Here we only
+        // tear it down once the popover has closed.
+        if (!_isOpen && _jsSetupDone)
         {
             await CleanupJsAsync();
         }
@@ -430,21 +397,15 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
             }
         }
         _jsSetupDone = false;
-        _focusDone = false;
     }
 
     /// <summary>
     /// Handles the open state change of the popover.
-    /// Resets focus tracking when the popover closes.
     /// </summary>
     /// <param name="isOpen">Whether the popover is now open.</param>
     private void HandleOpenChanged(bool isOpen)
     {
         _isOpen = isOpen;
-        if (!isOpen)
-        {
-            _focusDone = false; // Reset for next open
-        }
     }
 
     /// <summary>
@@ -501,28 +462,43 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
     private async Task HandleClickOutside() => await CloseCore(restoreFocus: false);
 
     /// <summary>
-    /// Handles the popover content ready event to focus the search input.
-    /// This is called when the popover is fully positioned and visible.
+    /// Wires the search input's keyboard navigation once the popover content is positioned
+    /// and in the DOM. Runs on content-ready (not OnAfterRenderAsync) so <c>_searchInputRef</c>
+    /// resolves to a real element. Focus itself is zero-interop via <c>data-autofocus</c> on
+    /// the input. The module is cached per component (<c>??=</c>) so reopening never re-imports.
     /// </summary>
     private async Task HandleContentReady()
     {
-        // Guard against multiple calls per open
-        if (_focusDone)
+        if (_jsSetupDone)
         {
             return;
         }
 
-        _focusDone = true;
+        _jsSetupDone = true;
 
         try
         {
-            // Small delay to let browser finish processing DOM changes
-            await Task.Delay(50);
-            await _searchInputRef.FocusAsync();
+            _multiSelectModule ??= await JSRuntime.InvokeAsync<IJSObjectReference>(
+                "import", "./_content/BlazorBlueprint.Components/js/multiselect.js");
+
+            _dotNetRef ??= DotNetObjectReference.Create(this);
+
+            await _multiSelectModule.InvokeVoidAsync(
+                "setupMultiSelectInput",
+                _searchInputRef,
+                _dotNetRef,
+                $"{Id}-search",
+                $"{Id}-listbox");
         }
         catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException)
         {
             // Expected during circuit disconnect or disposal
+            _jsSetupDone = false;
+        }
+        catch (InvalidOperationException)
+        {
+            // JS interop not available during prerendering
+            _jsSetupDone = false;
         }
     }
 

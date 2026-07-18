@@ -89,6 +89,7 @@
                 <input @ref="_searchInputRef"
                        id="@($"{Id}-search")"
                        type="text"
+                       data-autofocus
                        placeholder="@EffectiveSearchPlaceholder"
                        @bind="_searchQuery"
                        @bind:event="oninput"
