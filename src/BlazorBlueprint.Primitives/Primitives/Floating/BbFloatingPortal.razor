@@ -302,7 +302,15 @@
         try
         {
             // Set up positioning and make visible via JS
-            await SetupPositioningAsync();
+            var positioned = await SetupPositioningAsync();
+
+            // A cancelled open (user closed while it was in flight) never became visible —
+            // do NOT finalize it: leaving _isPositioned false lets a later reopen re-run
+            // setup, and skipping OnReady stops consumers wiring state for invisible content.
+            if (!positioned)
+            {
+                return;
+            }
 
             // Mark as positioned for any future Blazor re-renders
             _isPositioned = true;
@@ -356,12 +364,18 @@
         </div>
     };
 
-    private async Task SetupPositioningAsync()
+    /// <summary>
+    /// Runs the batched open. Returns <c>true</c> when the open was finalized for a still-open
+    /// portal (positioned, failed-and-fell-back, or interrupted by a caught disconnect) and the
+    /// caller should mark it positioned and fire <c>OnReady</c>; returns <c>false</c> only when
+    /// the open was cancelled by a concurrent close (race guard) and must not be finalized.
+    /// </summary>
+    private async Task<bool> SetupPositioningAsync()
     {
         if (AnchorElement == null || !AnchorElement.HasValue)
         {
             Logger.LogWarning("FloatingPortal '{PortalId}' - AnchorElement is null, positioning may not work correctly", PortalId);
-            return;
+            return true;
         }
 
         try
@@ -396,7 +410,7 @@
             if (!IsOpen)
             {
                 await FloatingService.CloseAsync(PortalId, result.Generation);
-                return;
+                return false;
             }
 
             if (result.Succeeded)
@@ -418,14 +432,18 @@
                 // unpositioned so it is never invisible-but-open
                 await ShowElementFallbackAsync();
             }
+
+            return true;
         }
         catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException or ObjectDisposedException)
         {
             // Expected during circuit disconnect or module loading failure (e.g. offline)
+            return true;
         }
         catch (Exception ex)
         {
             LogPositioningFailed(Logger, PortalId, ex);
+            return true;
         }
     }
 

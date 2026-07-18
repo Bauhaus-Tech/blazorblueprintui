@@ -130,6 +130,46 @@ public class BbFloatingPortalTests : TestContext
     }
 
     [Fact]
+    public void CancelledOpenDoesNotFireOnReadyAndAllowsReopen()
+    {
+        // ForceMount=true is the path where a dormant _isPositioned=true would block reopen
+        _floatingService.HoldOpen = true;
+        _floatingService.NextResult = new FloatingOpenResult { Succeeded = true, Generation = 1 };
+        var readyCount = 0;
+
+        var cut = RenderComponent<PortalTestHost>(parameters => parameters
+            .Add(p => p.PortalId, "portal-cancel-reopen")
+            .Add(p => p.ForceMount, true)
+            .Add(p => p.IsOpen, true)
+            .Add(p => p.OnReady, () => { readyCount++; }));
+
+        _floatingService.WaitForOpen(WaitTimeout);
+
+        // Close while the first open is in flight, then let it complete → race guard fires
+        cut.SetParametersAndRender(parameters => parameters.Add(p => p.IsOpen, false));
+        _floatingService.ReleaseOpen();
+
+        cut.WaitForAssertion(
+            () => Assert.Contains(_floatingService.CloseCalls, c => c.PortalId == "portal-cancel-reopen"),
+            WaitTimeout);
+
+        // A cancelled open must not be finalized: OnReady never fired for invisible content
+        Assert.Equal(0, readyCount);
+
+        // Reopen must actually position again (not be blocked by a dormant _isPositioned)
+        _floatingService.HoldOpen = false;
+        cut.SetParametersAndRender(parameters => parameters.Add(p => p.IsOpen, true));
+
+        cut.WaitForAssertion(
+            () =>
+            {
+                Assert.Equal(2, _floatingService.OpenRequests.Count);
+                Assert.Equal(1, readyCount);
+            },
+            WaitTimeout);
+    }
+
+    [Fact]
     public void RealOpenFailureRunsShowElementFallback()
     {
         _floatingService.NextResult = new FloatingOpenResult { Succeeded = false, Cancelled = false };
