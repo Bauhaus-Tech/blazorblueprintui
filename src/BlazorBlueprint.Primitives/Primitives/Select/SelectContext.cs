@@ -168,12 +168,9 @@ public class SelectContext<TValue> : PrimitiveContextWithEvents<SelectState<TVal
             return;
         }
 
-        // Clear registered items when opening — they'll re-register as the content mounts.
-        // Required for ForceMount=false where items are destroyed on close and recreated on open.
-        if (!State.IsOpen)
-        {
-            Items.Clear();
-        }
+        // Items are registered once when the content first mounts and stay registered across
+        // open/close (ForceMount=true keeps the listbox in the DOM). Do NOT clear them here —
+        // the content never re-mounts, so a clear would leave the item list permanently empty.
 
         UpdateState(state =>
         {
