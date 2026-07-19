@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## 2026-07-18
+
+### Changed
+
+- **Floating components open near-instantly under Blazor Server (batched open + ForceMount)** — Opening any floating component (`BbSelect`, `BbPopover`, `BbDropdownMenu`, `BbCombobox`, `BbMultiSelect`, `BbDatePicker`, `BbDateRangePicker`, `BbDateTimePicker`, `BbTooltip`) previously made 5–9 sequential awaited JS interop calls — each a full SignalR round trip — so on a 100–300 ms link a dropdown took roughly 0.5–2 s to appear. The open path is now a single batched `openFloating` call (positioning, reveal, focus, and click-outside/keyboard wiring happen in one hop via the new `IFloatingService` on the Primitives layer), and content is kept mounted so opening also skips the portal-registration render round trip. Net: the interop portion of an open drops to one round trip and a whole open to ~3–4 network round trips. Focus is handled JS-side via `data-autofocus` on reveal, so components no longer make a separate focus interop call.
+- **`ForceMount` defaults to `true` for `BbPopoverContent`; `BbSelect` and `BbDropdownMenu` keep their content mounted** — Content stays in the DOM (hidden) while closed so opening skips a render round trip, and CSS exit animations are enabled. This **supersedes** the earlier `BbSelect` change that set `ForceMount=false` so items existed in the DOM only while open — a deliberate reversal that trades a larger idle DOM for a faster open. Open/close state remains driven by C# (Combobox/MultiSelect search text resets on close; date-picker calendars reset to the selected month on each open), so persisted content does not leak stale state.
+
+### Fixed
+
+- **Floating content `data-side` went stale after a scroll flip** — When scrolling flipped a popover/dropdown from `bottom` to `top` (or vice versa) while open, the `data-side` attribute kept its original value, so side-based styles and animations pointed the wrong way. The batched-open engine now rewrites `data-side` on the content element both at open and whenever auto-update flips the placement.
+
+---
+
 ## 2026-07-15
 
 ### Added
