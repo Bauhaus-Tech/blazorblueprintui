@@ -147,6 +147,12 @@
     private bool _isMounted = false;
     private bool _isPositioned = false;
     private bool _setupInFlight = false;
+    // Bumped by every close (HideAsync/CleanupAsync). SetupAsync captures it at entry and
+    // refuses to finalize if it changed mid-setup — a close (possibly followed by a controlled
+    // reopen) tore down the JS side while this open was in flight, so finalizing as positioned
+    // would strand the content open-but-unwired (click-outside disposed). Leaving _isPositioned
+    // false makes the next render's open branch re-run setup and re-wire behaviors.
+    private int _closeGeneration = 0;
     private ElementReference _portalContentRef;
     private TaskCompletionSource<bool>? _portalReadyTcs;
 
@@ -318,6 +324,7 @@
         }
 
         _setupInFlight = true;
+        var closeGeneration = _closeGeneration;
         try
         {
             // Set up positioning and make visible via JS
@@ -328,6 +335,20 @@
             // setup, and skipping OnReady stops consumers wiring state for invisible content.
             if (!positioned)
             {
+                return;
+            }
+
+            // A close ran while this open was in flight (click-outside/Escape, possibly with a
+            // controlled reopen that flipped IsOpen back to true). Its closeFloating already
+            // tore down the JS behaviors, so finalizing here would leave the content open but
+            // unwired. Reset instead so the next open branch re-runs setup and re-wires. The
+            // explicit StateHasChanged makes that recovery independent of whether the reopen's
+            // parameter flip already queued a render — a render is always scheduled, and its
+            // OnAfterRenderAsync re-enters the IsOpen && !_isPositioned branch when still open.
+            if (_closeGeneration != closeGeneration)
+            {
+                _isPositioned = false;
+                StateHasChanged();
                 return;
             }
 
@@ -447,6 +468,15 @@
                 // live in JS between renders)
                 _matchedWidth = MatchAnchorWidth ? result.Width : null;
 
+                // Mark positioned BEFORE any awaited re-render below. JS has already revealed
+                // the content, and the coordinates/width above are stored — so a re-render must
+                // render the visible, positioned style. Setting this after OnPlacementChanged
+                // (which awaits and re-renders) would let GetInitialStyle re-hide the just-
+                // revealed content for one frame — a visible double-paint that only shows once
+                // network latency separates the reveal from the placement re-render (issue: the
+                // first open of every floating component flickered on staging).
+                _isPositioned = true;
+
                 // Notify if placement changed (e.g., flipped from bottom to top)
                 if (_currentPlacement != result.Placement && OnPlacementChanged.HasDelegate)
                 {
@@ -534,6 +564,7 @@
         // Flag first: OnAfterRenderAsync runs for every render, and renders landing while
         // CloseAsync is awaited would otherwise re-enter here and duplicate the close call
         _isPositioned = false;
+        _closeGeneration++;
         _matchedWidth = null;
         await FloatingService.CloseAsync(PortalId);
     }

@@ -170,6 +170,84 @@ public class BbFloatingPortalTests : TestContext
     }
 
     [Fact]
+    public void ForceMountReopenAfterCloseRunsSetupAgain()
+    {
+        // C# contract check (not the staging regression itself, which is JS/latency-only): a
+        // finalized ForceMount open, then a settled close, then reopen must issue a fresh
+        // OpenAsync and fire OnReady again — i.e. the close resets _isPositioned so the reopen
+        // re-runs setup. The concurrent-close/reveal race is covered by
+        // CloseDuringPlacementNotificationResetsSoReopenReSetsUp and the P0 latency simulator.
+        var readyCount = 0;
+
+        var cut = RenderComponent<PortalTestHost>(parameters => parameters
+            .Add(p => p.PortalId, "portal-reopen")
+            .Add(p => p.ForceMount, true)
+            .Add(p => p.IsOpen, true)
+            .Add(p => p.OnReady, () => { readyCount++; }));
+
+        cut.WaitForAssertion(() => Assert.Single(_floatingService.OpenRequests), WaitTimeout);
+
+        cut.SetParametersAndRender(parameters => parameters.Add(p => p.IsOpen, false));
+        cut.WaitForAssertion(
+            () => Assert.Contains(_floatingService.CloseCalls, c => c.PortalId == "portal-reopen"),
+            WaitTimeout);
+
+        cut.SetParametersAndRender(parameters => parameters.Add(p => p.IsOpen, true));
+
+        cut.WaitForAssertion(
+            () =>
+            {
+                Assert.Equal(2, _floatingService.OpenRequests.Count);
+                Assert.Equal(2, readyCount);
+            },
+            WaitTimeout);
+    }
+
+    [Fact]
+    public void CloseDuringPlacementNotificationResetsSoReopenReSetsUp()
+    {
+        // Exercises the _closeGeneration guard. The flicker fix sets _isPositioned=true BEFORE
+        // awaiting OnPlacementChanged, opening a window where a close (HideAsync, which bumps
+        // _closeGeneration) can land mid-setup. SetupAsync must then NOT finalize as positioned
+        // (OnReady must not fire, _isPositioned must reset) so a reopen re-runs OpenAsync and the
+        // JS re-reveals — otherwise the content is stranded open-but-unwired (the staging bug).
+        var placementGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var readyCount = 0;
+        var placementCallback = EventCallback.Factory.Create<string>(this, (string _) => placementGate.Task);
+
+        var cut = RenderComponent<PortalTestHost>(parameters => parameters
+            .Add(p => p.PortalId, "portal-close-midplacement")
+            .Add(p => p.ForceMount, true)
+            .Add(p => p.IsOpen, true)
+            .Add(p => p.OnReady, () => { readyCount++; })
+            .Add(p => p.OnPlacementChanged, placementCallback));
+
+        // Open reaches OpenAsync, then parks awaiting the (gated) OnPlacementChanged callback.
+        _floatingService.WaitForOpen(WaitTimeout);
+
+        // Close while the setup is parked → HideAsync bumps _closeGeneration.
+        cut.SetParametersAndRender(parameters => parameters.Add(p => p.IsOpen, false));
+        cut.WaitForAssertion(
+            () => Assert.Contains(_floatingService.CloseCalls, c => c.PortalId == "portal-close-midplacement"),
+            WaitTimeout);
+
+        // Let the parked setup resume — it must see the bumped generation and bail without
+        // finalizing, so OnReady never fired for this cancelled-mid-flight open.
+        placementGate.SetResult();
+        cut.WaitForAssertion(() => Assert.Equal(0, readyCount), WaitTimeout);
+
+        // Reopen must re-run setup (a second OpenAsync) and only now fire OnReady.
+        cut.SetParametersAndRender(parameters => parameters.Add(p => p.IsOpen, true));
+        cut.WaitForAssertion(
+            () =>
+            {
+                Assert.Equal(2, _floatingService.OpenRequests.Count);
+                Assert.Equal(1, readyCount);
+            },
+            WaitTimeout);
+    }
+
+    [Fact]
     public void ForceMountOpenIssuesSingleFloatingOpenAcrossExtraRenders()
     {
         // Re-entrancy guard: under ForceMount the open branch (`IsOpen && !_isPositioned`) yields
