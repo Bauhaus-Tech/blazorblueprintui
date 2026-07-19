@@ -7,7 +7,7 @@
 // per-open dynamic import cost remains. The relative imports resolve to the same
 // _content/ URLs the C# services use, so shared module state stays consistent.
 
-import { loadFloatingUI, isElementReady, waitForElement, computePosition, applyPosition, reveal } from './positioning.js';
+import { loadFloatingUI, isElementReady, waitForElement, computePosition, applyPosition, reveal, conceal } from './positioning.js';
 import { onClickOutsideByIds } from './click-outside.js';
 import { focusInitialOption, setupKeyboardNavigation, cleanupKeyboardNavigation } from './select.js';
 import * as menuKeyboard from './menu-keyboard.js';
@@ -53,7 +53,10 @@ export async function openFloating(options) {
     runCleanups(previous.cleanups);
   }
   const generation = (previous?.generation ?? 0) + 1;
-  registry.set(portalId, { generation, cleanups: [] });
+  // Store the floating element so closeFloating can conceal it even if Blazor's close re-render
+  // is dropped mid-portal-render (ForceMount): the reveal() !important styles would otherwise
+  // survive and strand the content visible.
+  registry.set(portalId, { generation, cleanups: [], floating });
 
   const isCancelled = () => {
     const entry = registry.get(portalId);
@@ -204,5 +207,8 @@ export function closeFloating(portalId, generation = null) {
     return;
   }
   registry.delete(portalId);
+  // Hide the element JS-side so the close is reliable even if Blazor's re-render (which would
+  // otherwise apply the hidden style) is dropped mid-portal-render under ForceMount.
+  conceal(entry.floating);
   runCleanups(entry.cleanups);
 }

@@ -158,6 +158,28 @@ export function reveal(floating) {
 }
 
 /**
+ * Reverses reveal(): hides the floating element JS-side. reveal() writes visibility/opacity/
+ * pointer-events with !important, which survive until Blazor re-renders the style attribute.
+ * Under a ForceMount close whose portal refresh is dropped mid-render, that re-render can be
+ * lost — leaving the content stuck visible. Clearing the reveal here makes close reliably hide
+ * the element regardless of whether Blazor's re-render lands.
+ *
+ * Note: this does NOT cancel reveal()'s pending requestAnimationFrame. Correctness relies on a
+ * close always arriving at least one server round trip after the open, so the reveal rAF has
+ * long since fired. If an optimistic JS-side open/close is ever added (PLAN §9), a same-frame
+ * close would need to cancel that rAF to avoid the reveal re-showing after this conceal.
+ * @param {HTMLElement} floating - The floating element previously passed to reveal().
+ */
+export function conceal(floating) {
+    if (!floating) {
+        return;
+    }
+    floating.style.setProperty('visibility', 'hidden', 'important');
+    floating.style.setProperty('opacity', '0', 'important');
+    floating.style.setProperty('pointer-events', 'none', 'important');
+}
+
+/**
  * Applies computed position to a floating element.
  * @param {HTMLElement} floating - The floating element
  * @param {Object} position - Position result from computePosition
