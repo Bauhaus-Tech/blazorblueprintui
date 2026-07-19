@@ -26,7 +26,8 @@
     </BbPopoverTrigger>
     @* Active day carries data-autofocus → portal.js focuses it JS-side on reveal (zero interop) *@
     <BbPopoverContent Class="w-auto p-0" Align="PopoverAlign.Start">
-        <BbCalendar Selected="@Value"
+        <BbCalendar @key="_calendarViewKey"
+                  Selected="@Value"
                   SelectedChanged="@HandleDateSelected"
                   MinDate="@MinDate"
                   MaxDate="@MaxDate"

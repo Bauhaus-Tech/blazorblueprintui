@@ -38,7 +38,8 @@
     </BbPopoverTrigger>
     @* Active day carries data-autofocus → portal.js focuses it JS-side on reveal (zero interop) *@
     <BbPopoverContent Class="w-auto p-0" Align="PopoverAlign.Start">
-        <BbCalendar Selected="@Value"
+        <BbCalendar @key="_calendarViewKey"
+                  Selected="@Value"
                   SelectedChanged="@HandleDateSelected"
                   MinDate="@MinDate"
                   MaxDate="@MaxDate"
@@ -281,8 +282,19 @@
     private void HandleOpenChanged(bool isOpen)
     {
         // The active day is focused JS-side via data-autofocus on reveal — no interop here.
+        // The content stays mounted (ForceMount), so bump the calendar's @key on each open to
+        // recreate it with its month reset to the selected date — a state-driven reset that
+        // replaces the mount/unmount reset ForceMount removed. Month navigation is preserved
+        // while open (the key is stable until the next open).
+        if (isOpen)
+        {
+            _calendarViewKey++;
+        }
+
         _isOpen = isOpen;
     }
+
+    private int _calendarViewKey;
 
     /// <summary>
     /// Gets the computed CSS classes for the trigger button.

@@ -206,9 +206,20 @@ public partial class BbDateTimePicker : ComponentBase
         }
     }
 
+    private int _calendarViewKey;
+
     private void HandleOpenChanged(bool isOpen)
     {
         // The active day is focused JS-side via data-autofocus on reveal — no interop here.
+        // The content stays mounted (ForceMount), so bump the calendar's @key on each open to
+        // recreate it with its month reset to the selected date — a state-driven reset that
+        // replaces the mount/unmount reset ForceMount removed. Month navigation is preserved
+        // while open (the key is stable until the next open).
+        if (isOpen)
+        {
+            _calendarViewKey++;
+        }
+
         _isOpen = isOpen;
     }
 
