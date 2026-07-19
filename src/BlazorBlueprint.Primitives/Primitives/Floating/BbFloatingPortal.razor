@@ -146,6 +146,7 @@
 
     private bool _isMounted = false;
     private bool _isPositioned = false;
+    private bool _setupInFlight = false;
     private ElementReference _portalContentRef;
     private TaskCompletionSource<bool>? _portalReadyTcs;
 
@@ -304,6 +305,19 @@
     /// </summary>
     private async Task SetupAsync()
     {
+        // Re-entrancy guard: under ForceMount the open branch (`IsOpen && !_isPositioned`)
+        // yields (Task.Yield) before this runs, so two OnAfterRenderAsync passes can both clear
+        // that check. The first sets _isPositioned and — via the finally — clears _setupInFlight
+        // before the second resumes, so guarding on _setupInFlight alone still lets the second
+        // fire a duplicate openFloating. Bailing when already positioned closes that gap; the
+        // flag additionally covers the truly-interleaved case (both in flight, neither
+        // positioned yet). Both reads are safe on Blazor's single-threaded dispatcher.
+        if (_setupInFlight || _isPositioned)
+        {
+            return;
+        }
+
+        _setupInFlight = true;
         try
         {
             // Set up positioning and make visible via JS
@@ -337,6 +351,10 @@
             // Mark as positioned and show via JS even if setup fails
             _isPositioned = true;
             await ShowElementFallbackAsync();
+        }
+        finally
+        {
+            _setupInFlight = false;
         }
     }
 

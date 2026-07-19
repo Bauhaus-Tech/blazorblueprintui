@@ -170,6 +170,32 @@ public class BbFloatingPortalTests : TestContext
     }
 
     [Fact]
+    public void ForceMountOpenIssuesSingleFloatingOpenAcrossExtraRenders()
+    {
+        // Re-entrancy guard: under ForceMount the open branch (`IsOpen && !_isPositioned`) yields
+        // before _isPositioned is set, so extra render passes while the first open is still in
+        // flight must NOT fire a second openFloating. Holding the open lets extra renders land
+        // during the window the guard protects.
+        _floatingService.HoldOpen = true;
+
+        var cut = RenderComponent<PortalTestHost>(parameters => parameters
+            .Add(p => p.PortalId, "portal-single-open")
+            .Add(p => p.ForceMount, true)
+            .Add(p => p.IsOpen, true));
+
+        _floatingService.WaitForOpen(WaitTimeout);
+
+        // Force extra render/OnAfterRenderAsync passes while the open is still awaiting.
+        cut.SetParametersAndRender(parameters => parameters.Add(p => p.IsOpen, true));
+        cut.SetParametersAndRender(parameters => parameters.Add(p => p.IsOpen, true));
+        cut.SetParametersAndRender(parameters => parameters.Add(p => p.IsOpen, true));
+
+        _floatingService.ReleaseOpen();
+
+        cut.WaitForAssertion(() => Assert.Single(_floatingService.OpenRequests), WaitTimeout);
+    }
+
+    [Fact]
     public void RealOpenFailureRunsShowElementFallback()
     {
         _floatingService.NextResult = new FloatingOpenResult { Succeeded = false, Cancelled = false };
