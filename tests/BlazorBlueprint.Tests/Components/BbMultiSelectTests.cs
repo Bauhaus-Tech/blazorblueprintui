@@ -66,7 +66,14 @@ public class BbMultiSelectTests : TestContext
         // during manual testing when keyboard setup lived in OnAfterRenderAsync.
         var multiSelect = cut.FindComponent<BbMultiSelect<string>>();
         await cut.InvokeAsync(multiSelect.Instance.HandleEscape);
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-autofocus]")), WaitTimeout);
+
+        // ForceMount keeps the content (and its data-autofocus search input) mounted after
+        // close, so closing is observed via CleanupJsAsync running — it invokes
+        // removeMultiSelectInput and resets _jsSetupDone, which is what lets the reopen re-run
+        // HandleContentReady and re-wire the input.
+        cut.WaitForAssertion(
+            () => Assert.Contains(JSInterop.Invocations, i => i.Identifier == "removeMultiSelectInput"),
+            WaitTimeout);
 
         // Reopen: the component-scoped _dotNetRef (not disposed on close) and the cached module
         // are reused, and HandleContentReady must re-wire — so the search input regains its

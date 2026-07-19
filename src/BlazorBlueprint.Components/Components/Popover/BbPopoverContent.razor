@@ -22,11 +22,12 @@
 @code {
     /// <summary>
     /// Whether to keep the content mounted in the DOM when closed.
-    /// When true, enables CSS exit animations.
-    /// Default is false.
+    /// When true, the content stays registered so opening skips portal registration and its
+    /// render round trip (near-instant open under Interactive Server), and CSS exit animations
+    /// are enabled. Default is true.
     /// </summary>
     [Parameter]
-    public bool ForceMount { get; set; }
+    public bool ForceMount { get; set; } = true;
 
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
