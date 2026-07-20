@@ -21,7 +21,7 @@ function getOptionsInDomOrder(container) {
  * @param {HTMLElement} container - The select content container element
  * @returns {HTMLElement[]} Array of enabled option elements in DOM order
  */
-function getEnabledOptions(container) {
+export function getEnabledOptions(container) {
     return getOptionsInDomOrder(container).filter(item =>
         item.getAttribute('data-disabled') !== 'true' &&
         item.getAttribute('aria-disabled') !== 'true'
@@ -97,7 +97,7 @@ function scrollIntoContainerView(element, container, center = false) {
  * @param {number} index - Index of the option to focus
  * @param {boolean} center - Whether to center the item in the container (for initial selection)
  */
-function setFocusedOption(container, index, center = false) {
+export function setFocusedOption(container, index, center = false) {
     const items = getEnabledOptions(container);
 
     // Remove focus from all items

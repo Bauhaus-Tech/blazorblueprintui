@@ -12,9 +12,21 @@ import { onClickOutsideByIds } from './click-outside.js';
 import { focusInitialOption, setupKeyboardNavigation, cleanupKeyboardNavigation } from './select.js';
 import * as menuKeyboard from './menu-keyboard.js';
 
-// portalId -> { generation: number, cleanups: (() => void)[] }
+// portalId -> { generation: number, cleanups: (() => void)[], floating, contentId, revealStrategy }
 // Absence of an entry means closed/cancelled; closeFloating deletes the entry.
 const registry = new Map();
+
+// Visibility is the one step that differs between the two callers of the open/close core
+// below (PLAN-JS-0-RTT.md §2.4 "reuse mechanism"). The legacy IFloatingService path uses
+// positioning.js reveal()/conceal() (visibility/opacity/pointer-events with !important, to
+// beat C#-rendered CSS). The JS-owned engine (floating-manager.js) injects a data-state
+// strategy instead (§2.6) — no !important, CSS keyed on the JS-written attribute. Everything
+// else (registry, generation counter, positioning, behavior wiring, cleanups, autoUpdate) is
+// shared, so there is a single implementation of that logic.
+const legacyRevealStrategy = {
+  reveal: (floating) => reveal(floating),
+  conceal: (floating) => conceal(floating)
+};
 
 function runCleanups(cleanups) {
   for (const cleanup of cleanups) {
@@ -44,7 +56,8 @@ function baseSide(placement) {
  * @returns {Promise<Object>} { succeeded, cancelled, placement, x, y, strategy, width }
  */
 export async function openFloating(options) {
-  const { portalId, anchor, floating, contentId = null, positioning = {}, behaviors = null } = options;
+  const { portalId, anchor, floating, contentId = null, positioning = {}, behaviors = null,
+    revealStrategy = legacyRevealStrategy } = options;
 
   // Bump generation; a stale in-flight open for the same portal sees the change and
   // self-cancels. Any cleanups from a previous open that was never closed are run now.
@@ -56,7 +69,7 @@ export async function openFloating(options) {
   // Store the floating element so closeFloating can conceal it even if Blazor's close re-render
   // is dropped mid-portal-render (ForceMount): the reveal() !important styles would otherwise
   // survive and strand the content visible.
-  registry.set(portalId, { generation, cleanups: [], floating });
+  registry.set(portalId, { generation, cleanups: [], floating, contentId, revealStrategy });
 
   const isCancelled = () => {
     const entry = registry.get(portalId);
@@ -104,7 +117,7 @@ export async function openFloating(options) {
       focusInitialOption(contentId, behaviors.selectKeyboard.selectedValue ?? null);
     }
 
-    reveal(floating);
+    revealStrategy.reveal(floating, contentEl);
 
     if (contentEl) {
       contentEl.setAttribute('data-side', baseSide(position.placement));
@@ -207,8 +220,11 @@ export function closeFloating(portalId, generation = null) {
     return;
   }
   registry.delete(portalId);
-  // Hide the element JS-side so the close is reliable even if Blazor's re-render (which would
-  // otherwise apply the hidden style) is dropped mid-portal-render under ForceMount.
-  conceal(entry.floating);
+  // Hide the element JS-side (via the same strategy that revealed it) so the close is reliable
+  // even if Blazor's re-render — which would otherwise apply the hidden style — is dropped
+  // mid-portal-render under ForceMount. Legacy path: conceal() !important writes. JS-owned
+  // engine: animation-aware data-state hide (§2.6).
+  const contentEl = entry.contentId ? document.getElementById(entry.contentId) : null;
+  entry.revealStrategy.conceal(entry.floating, contentEl);
   runCleanups(entry.cleanups);
 }

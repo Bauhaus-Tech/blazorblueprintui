@@ -1,0 +1,467 @@
+// JS-owned floating engine (PLAN-JS-0-RTT.md §2). Makes JS the single authority over
+// floating-visual DOM state: trigger clicks, open/close, positioning, click-outside, Escape,
+// hover highlight and focus restore all happen locally with zero server round trips. C#
+// supplies data + config at render time (the `data-bb-floating` blob) and receives
+// fire-and-forget, state-bearing notifies that never block visuals.
+//
+// This module reuses the shipped batched-open core (floating-open.js) via an injected
+// data-state reveal strategy (§2.4/§2.6) — one implementation of the registry / generation /
+// positioning / behavior-wiring / autoUpdate logic, two callers differing only in how they
+// flip visibility. Pure logic (config parsing, single-open arbitration, notify queue) lives in
+// sibling DOM-free modules covered by `node --test`; the DOM orchestration here is covered by
+// the demo hosts + interop counter + Playwright, not jsdom.
+//
+// Loaded once by BbCategoryPortalHost first render (P1c). All init is idempotent, so enhanced
+// navigation and SignalR reconnect re-imports are safe.
+
+import { openFloating, closeFloating } from './floating-open.js';
+import { parseFloatingConfig } from './floating-config.js';
+import { SingleOpenGroups } from './single-open.js';
+import { NotifyDispatcher } from './notify-dispatcher.js';
+import { getEnabledOptions, setFocusedOption } from './select.js';
+
+// portalId -> parsed config, for every portal the engine currently holds open.
+const openPortals = new Map();
+// portalId -> cleanups the manager itself owns (e.g. the standalone Escape listener). The
+// shared open/close core owns click-outside / keyboard / autoUpdate cleanups separately.
+const managerCleanups = new Map();
+// Parsed configs cached by wrapper-element identity. A WeakMap keyed on the element means an
+// enhanced-nav re-render (new element) misses the cache and re-reads a fresh blob.
+const configCache = new WeakMap();
+
+const singleOpen = new SingleOpenGroups();
+const dispatcher = new NotifyDispatcher();
+
+// ---------------------------------------------------------------------------
+// Visibility strategy: JS writes data-state, CSS does the hiding/animating (§2.6).
+// No !important writes — nothing to beat, since C# renders a frozen closed baseline.
+// ---------------------------------------------------------------------------
+
+const dataStateRevealStrategy = {
+  reveal(floating, contentEl) {
+    floating.setAttribute('data-state', 'open');
+    if (contentEl) {
+      contentEl.setAttribute('data-state', 'open');
+    }
+    // Dispatch on the next frame (after the just-applied position has painted) so the
+    // data-autofocus listener in portal.js focuses the right element without a flash.
+    requestAnimationFrame(() => {
+      floating.dispatchEvent(new CustomEvent('blazorblueprint:visible', { bubbles: true }));
+    });
+  },
+  conceal(floating, contentEl) {
+    hideWithExitAnimation(floating, contentEl);
+  }
+};
+
+/**
+ * Hides a portal, playing the content's exit animation first when there is one (§2.6):
+ * set the content data-state="closed" (triggers animate-out), wait for animationend (200 ms
+ * fallback), then flip the wrapper data-state="closed" which hides it via the CSS baseline.
+ * Guards against a reopen landing during the exit window.
+ */
+function hideWithExitAnimation(floating, contentEl) {
+  // No content element means no exit animation to wait for — hide immediately.
+  if (!contentEl) {
+    floating.setAttribute('data-state', 'closed');
+    return;
+  }
+
+  contentEl.setAttribute('data-state', 'closed');
+
+  const finalize = () => {
+    // A reopen during the exit window re-set the content data-state="open" — don't clobber it.
+    if (contentEl.getAttribute('data-state') === 'open') {
+      return;
+    }
+    floating.setAttribute('data-state', 'closed');
+  };
+
+  const duration = parseFloat(getComputedStyle(contentEl).animationDuration) || 0;
+  if (duration <= 0) {
+    finalize();
+    return;
+  }
+
+  let done = false;
+  const onEnd = () => {
+    if (done) {
+      return;
+    }
+    done = true;
+    contentEl.removeEventListener('animationend', onEnd);
+    finalize();
+  };
+  contentEl.addEventListener('animationend', onEnd);
+  setTimeout(onEnd, 200);
+}
+
+// ---------------------------------------------------------------------------
+// Config resolution (§2.1) — lazy, cached by element identity.
+// ---------------------------------------------------------------------------
+
+function readConfig(wrapper) {
+  if (!wrapper) {
+    return null;
+  }
+  const cached = configCache.get(wrapper);
+  if (cached) {
+    return cached;
+  }
+  const config = parseFloatingConfig(wrapper.getAttribute('data-bb-floating'));
+  if (config) {
+    configCache.set(wrapper, config);
+  }
+  return config;
+}
+
+function readConfigById(portalId) {
+  if (!portalId) {
+    return null;
+  }
+  return readConfig(document.getElementById(portalId));
+}
+
+// ---------------------------------------------------------------------------
+// Behaviors: reuse floating-open's wiring, but every callback is a JS close (a plain
+// {invokeMethodAsync} shim), not a .NET round trip (§2.3). Menu-keyboard wiring is added when
+// DropdownMenu migrates (P6); this subphase wires only what Select + the P1c bridge need.
+// ---------------------------------------------------------------------------
+
+function buildBehaviors(config) {
+  const b = config.behaviors;
+  const behaviors = {};
+
+  if (b.clickOutside) {
+    behaviors.clickOutside = {
+      dotNetRef: {
+        invokeMethodAsync: () => {
+          closePortal(config.portalId, 'click-outside');
+          return Promise.resolve();
+        }
+      },
+      methodName: 'JsOnClickOutside',
+      excludeElementId: config.triggerId
+    };
+  }
+
+  if (b.selectKeyboard) {
+    behaviors.selectKeyboard = {
+      dotNetRef: {
+        invokeMethodAsync: (method) => {
+          if (method === 'JsOnEscapeKey') {
+            closePortal(config.portalId, 'escape');
+          } else if (method === 'JsOnTabKey') {
+            closePortal(config.portalId, 'tab');
+          }
+          return Promise.resolve();
+        }
+      },
+      // The pre-reveal scroll-into-view finds the selected option by its aria-selected marker
+      // in the DOM, so no value needs to cross from C#.
+      selectedValue: null
+    };
+  }
+
+  if (b.focusSelector) {
+    behaviors.focusSelector = b.focusSelector;
+  }
+
+  return Object.keys(behaviors).length > 0 ? behaviors : null;
+}
+
+function addManagerCleanup(portalId, cleanup) {
+  const list = managerCleanups.get(portalId) ?? [];
+  list.push(cleanup);
+  managerCleanups.set(portalId, list);
+}
+
+function runManagerCleanups(portalId) {
+  const list = managerCleanups.get(portalId);
+  if (!list) {
+    return;
+  }
+  managerCleanups.delete(portalId);
+  for (const cleanup of list) {
+    try {
+      cleanup();
+    } catch (error) {
+      console.error('floating-manager: cleanup failed:', error);
+    }
+  }
+}
+
+// A standalone Escape listener for kinds whose content has no select/menu keyboard owning it
+// (generic Popover). Select/Combobox get Escape through the select-keyboard container handler.
+function wireStandaloneEscape(config) {
+  const handler = (e) => {
+    if (e.key === 'Escape' && openPortals.has(config.portalId)) {
+      e.preventDefault();
+      closePortal(config.portalId, 'escape');
+    }
+  };
+  document.addEventListener('keydown', handler, true);
+  addManagerCleanup(config.portalId, () => document.removeEventListener('keydown', handler, true));
+}
+
+// ---------------------------------------------------------------------------
+// Open / close pipelines (§2.4 / §2.5).
+// ---------------------------------------------------------------------------
+
+async function openPortal(config) {
+  if (openPortals.has(config.portalId)) {
+    return;
+  }
+
+  const wrapper = document.getElementById(config.portalId);
+  if (!wrapper) {
+    return;
+  }
+  const trigger = config.triggerId ? document.getElementById(config.triggerId) : null;
+
+  // Single-open arbitration (§2.2), per-kind: close whatever else is open in this group first.
+  const toClose = singleOpen.willOpen(config.singleOpenGroup, config.portalId);
+  if (toClose) {
+    closePortal(toClose, 'single-open');
+  }
+
+  const result = await openFloating({
+    portalId: config.portalId,
+    anchor: trigger,
+    floating: wrapper,
+    contentId: config.contentId,
+    positioning: { ...config.positioning },
+    behaviors: buildBehaviors(config),
+    revealStrategy: dataStateRevealStrategy
+  });
+
+  if (!result.succeeded) {
+    // Cancelled (a close raced in) or a real positioning failure — do not finalize as open,
+    // and release the single-open slot we optimistically claimed.
+    singleOpen.didClose(config.singleOpenGroup, config.portalId);
+    if (!result.cancelled) {
+      console.warn(`floating-manager: open failed for portal '${config.portalId}'`);
+    }
+    return;
+  }
+
+  openPortals.set(config.portalId, config);
+
+  if (trigger) {
+    trigger.setAttribute('aria-expanded', 'true');
+    trigger.setAttribute('data-state', 'open');
+  }
+
+  if (config.behaviors.escape && !config.behaviors.selectKeyboard) {
+    wireStandaloneEscape(config);
+  }
+
+  notify(config.portalId, 'openChanged', 'true');
+}
+
+function closePortal(portalId, reason = 'programmatic') {
+  const config = openPortals.get(portalId) ?? null;
+
+  // Idempotent JS-side teardown — safe even if the portal is already closed.
+  closeFloating(portalId);
+  runManagerCleanups(portalId);
+
+  if (!config) {
+    return;
+  }
+
+  openPortals.delete(portalId);
+
+  const trigger = config.triggerId ? document.getElementById(config.triggerId) : null;
+  if (trigger) {
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.setAttribute('data-state', 'closed');
+  }
+
+  singleOpen.didClose(config.singleOpenGroup, portalId);
+
+  if (trigger && shouldRestoreFocus(reason, config)) {
+    trigger.focus();
+  }
+
+  notify(portalId, 'openChanged', 'false');
+}
+
+// Intentional dismissals (Escape, selection, an explicit restore request from the C# bridge)
+// return focus to the trigger; external dismissals (click-outside, Tab, a force-close from
+// single-open, a plain programmatic close) leave focus where the user moved it (§2.3).
+const RESTORING_REASONS = new Set(['escape', 'restore']);
+
+function shouldRestoreFocus(reason, config) {
+  if (reason === 'select') {
+    return config.restoreFocusOnSelect;
+  }
+  return RESTORING_REASONS.has(reason);
+}
+
+// ---------------------------------------------------------------------------
+// Delegated trigger interactions (§2.2) — one set of document-level capture listeners.
+// ---------------------------------------------------------------------------
+
+function triggerPortalId(el) {
+  const match = el.closest('[data-bb-trigger-click], [data-bb-trigger]');
+  if (!match) {
+    return null;
+  }
+  return match.getAttribute('data-bb-trigger-click') ?? match.getAttribute('data-bb-trigger');
+}
+
+function isDisabled(el) {
+  return el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true';
+}
+
+function onDocumentClick(e) {
+  const target = e.target;
+  if (!target || !target.closest) {
+    return;
+  }
+  const trigger = target.closest('[data-bb-trigger-click], [data-bb-trigger]');
+  if (!trigger || isDisabled(trigger)) {
+    return;
+  }
+  const portalId = triggerPortalId(trigger);
+  const config = readConfigById(portalId);
+  if (!config) {
+    return;
+  }
+
+  if (config.trigger === 'open-only') {
+    if (!openPortals.has(portalId)) {
+      openPortal(config);
+    }
+  } else if (openPortals.has(portalId)) {
+    // toggle — a trigger click while open closes; focus is already on the trigger.
+    closePortal(portalId, 'toggle');
+  } else {
+    openPortal(config);
+  }
+}
+
+function onDocumentKeydown(e) {
+  const target = e.target;
+  if (!target || !target.closest) {
+    return;
+  }
+  const trigger = target.closest('[data-bb-trigger-click], [data-bb-trigger]');
+  if (!trigger || isDisabled(trigger)) {
+    return;
+  }
+  const portalId = triggerPortalId(trigger);
+  const config = readConfigById(portalId);
+  if (!config) {
+    return;
+  }
+
+  switch (e.key) {
+    case 'Enter':
+    case ' ':
+    case 'ArrowDown':
+    case 'ArrowUp':
+      e.preventDefault();
+      if (!openPortals.has(portalId)) {
+        openPortal(config);
+      }
+      break;
+    case 'Escape':
+      if (openPortals.has(portalId)) {
+        e.preventDefault();
+        closePortal(portalId, 'escape');
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+// Hover highlight (§2.3): mousing over an option in a JS-owned open portal moves the visual
+// focus with zero round trips — replaces the per-hover C# re-render.
+function onDocumentMouseover(e) {
+  const target = e.target;
+  if (!target || !target.closest) {
+    return;
+  }
+  const option = target.closest('[role="option"]');
+  if (!option) {
+    return;
+  }
+  const wrapper = option.closest('[data-portal-content]');
+  if (!wrapper || !openPortals.has(wrapper.id)) {
+    return;
+  }
+  if (option.getAttribute('data-disabled') === 'true' || option.getAttribute('aria-disabled') === 'true') {
+    return;
+  }
+  const config = openPortals.get(wrapper.id);
+  const content = document.getElementById(config.contentId) ?? wrapper;
+  const index = getEnabledOptions(content).indexOf(option);
+  if (index >= 0) {
+    setFocusedOption(content, index);
+  }
+}
+
+let listenersInstalled = false;
+
+function installListeners() {
+  if (listenersInstalled) {
+    return;
+  }
+  listenersInstalled = true;
+  document.addEventListener('click', onDocumentClick, true);
+  document.addEventListener('keydown', onDocumentKeydown, true);
+  document.addEventListener('mouseover', onDocumentMouseover, true);
+}
+
+// ---------------------------------------------------------------------------
+// Notification channel (§2.7) — one circuit-level dispatcher, fire-and-forget. Buffering
+// (incl. the reconnect window) lives in NotifyDispatcher.
+// ---------------------------------------------------------------------------
+
+function notify(portalId, kind, payload) {
+  dispatcher.notify(portalId, kind, payload);
+}
+
+// ---------------------------------------------------------------------------
+// Public API — the C# side calls these (P1b wires initDispatcher; P1c wires the bridge).
+// ---------------------------------------------------------------------------
+
+/**
+ * Registers the circuit's notification dispatcher and flushes any notifies buffered before it
+ * was available (initial load or reconnect window). One interop call per circuit (§2.7).
+ * @param {object} ref - DotNetObjectReference of the FloatingNotificationDispatcher.
+ */
+export function initDispatcher(ref) {
+  dispatcher.setRef(ref);
+}
+
+/**
+ * Programmatic open from C# (§2.4/§2.9): the un-migrated components' transitional bridge and
+ * `@bind-Open` set by app code both route here. Resolves the config from the portal's blob.
+ * @param {string} portalId - The portal to open.
+ */
+export function openPortalById(portalId) {
+  const config = readConfigById(portalId);
+  if (config) {
+    openPortal(config);
+  }
+}
+
+/**
+ * Programmatic close from C# (§2.4/§2.9). The `reason` drives focus restore: "escape"/"restore"
+ * return focus to the trigger; anything else leaves focus alone.
+ * @param {string} portalId - The portal to close.
+ * @param {string} [reason] - The close reason.
+ */
+export function closePortalById(portalId, reason) {
+  closePortal(portalId, reason ?? 'programmatic');
+}
+
+// Install the delegated listeners on load (idempotent). Guarded for non-DOM contexts so the
+// module never touches `document` at import time outside a browser.
+if (typeof document !== 'undefined') {
+  installListeners();
+}
