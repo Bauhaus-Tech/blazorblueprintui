@@ -2,6 +2,7 @@
 @using Microsoft.JSInterop
 @implements IAsyncDisposable
 @inject IPortalService PortalService
+@inject IFloatingNotificationService NotificationService
 @inject IJSRuntime JSRuntime
 
 @* Renders portals for a specific category at the document body level.
@@ -96,6 +97,10 @@
             {
                 // JS interop not available during prerendering — safe to ignore
             }
+
+            // Wire this circuit's floating-engine notification dispatcher (§2.7). Idempotent —
+            // when both Container and Overlay hosts are present, only the first init does interop.
+            await NotificationService.InitializeAsync();
         }
 
         // Notify all portals that were rendered this cycle BEFORE checking for structural changes.

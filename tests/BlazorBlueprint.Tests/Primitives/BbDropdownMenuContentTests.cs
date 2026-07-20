@@ -20,6 +20,7 @@ public class BbDropdownMenuContentTests : TestContext
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddScoped<IPortalService, PortalService>();
+        Services.AddScoped<IFloatingNotificationService, FloatingNotificationService>();
         Services.AddSingleton<IFloatingService>(_floatingService);
         Services.AddSingleton<IFocusManager>(_focusManager);
         Services.AddLogging();

@@ -18,6 +18,7 @@ public class BbFloatingPortalTests : TestContext
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddScoped<IPortalService, PortalService>();
+        Services.AddScoped<IFloatingNotificationService, FloatingNotificationService>();
         Services.AddScoped<IPositioningService, PositioningService>();
         Services.AddSingleton<IFloatingService>(_floatingService);
         Services.AddLogging();

@@ -1145,6 +1145,11 @@
   - RegisterOpen(String dropdownId, Action closeCallback) : Void
   - Unregister(String dropdownId) : Void
 
+### IFloatingNotificationService (BlazorBlueprint.Primitives.Services)
+  - InitializeAsync() : Task
+  - Register(String portalId, Action<String, String> handler) : Void
+  - Unregister(String portalId) : Void
+
 ### IFloatingService (BlazorBlueprint.Primitives.Services)
   - CloseAsync(String portalId, Int64? generation) : ValueTask
   - OpenAsync(FloatingOpenRequest request) : Task<FloatingOpenResult>

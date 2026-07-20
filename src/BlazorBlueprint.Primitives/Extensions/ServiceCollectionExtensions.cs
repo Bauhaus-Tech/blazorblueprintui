@@ -28,6 +28,9 @@ public static class ServiceCollectionExtensions
         // Register FloatingService as scoped (per-circuit JS module cache)
         services.AddScoped<IFloatingService, FloatingService>();
 
+        // Register FloatingNotificationService as scoped (per-circuit dispatcher + DotNetObjectReference)
+        services.AddScoped<IFloatingNotificationService, FloatingNotificationService>();
+
         // Register DropdownManagerService as scoped (ensures only one dropdown open at a time per user session)
         services.AddScoped<DropdownManagerService>();
 
