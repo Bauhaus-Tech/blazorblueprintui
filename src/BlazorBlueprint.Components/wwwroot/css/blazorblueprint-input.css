@@ -869,6 +869,29 @@
   }
 }
 
+/* Floating portal visibility baseline (PLAN-JS-0-RTT.md §2.6, finding A).
+   JS owns the wrapper's data-state; CSS does the hiding/showing. This is the
+   functional hide that BbFloatingPortal's inline GetInitialStyle did before the
+   freeze — it MUST ride this auto-loaded bundle (holmyv2 and every Components
+   consumer link only blazorblueprint.css), NOT a separate Primitives file the
+   app never loads. Headless Primitives-only consumers include the same snippet
+   themselves (docs/floating-authority.md). */
+@layer components {
+  .bb-floating[data-state="closed"] {
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    position: fixed;
+    top: -9999px;
+    left: -9999px;
+  }
+
+  .bb-floating[data-state="open"] {
+    visibility: visible;
+    pointer-events: auto;
+  }
+}
+
 } /* end @layer bb */
 
 /* Alert countdown bar animation. Keyframes are not subject to cascade
