@@ -3,17 +3,21 @@
 @using BlazorBlueprint.Primitives.Floating
 @using BlazorBlueprint.Primitives.Services
 @using Microsoft.JSInterop
-@inject IFocusManager FocusManager
 @implements IAsyncDisposable
 
 @*
     PopoverContent is the main content container for the popover.
-    Uses FloatingPortal for portal/positioning infrastructure.
-    Click-outside is declared via BehaviorsProvider and wired JS-side inside the single
-    batched open; Escape stays a Blazor @onkeydown (user-initiated, close path).
+    Uses FloatingPortal (frozen, JS-owned) for portal/positioning infrastructure.
+    Click-outside is declared in the config blob and wired JS-side; Escape stays a Blazor
+    @onkeydown (user-initiated) whose Context.Close(restoreFocus) flows to JS as the bridge
+    close reason so JS restores focus exactly once.
 *@
 
 <BbFloatingPortal IsOpen="@(Context.IsOpen && Context.State.TriggerElement.HasValue)"
+                IsOpenChanged="@OnPortalOpenChanged"
+                Config="@_floatingConfig"
+                RestoreFocusOnClose="@Context.State.RestoreFocusOnClose"
+                TriggerId="@Context.TriggerId"
                 AnchorElement="@Context.State.TriggerElement"
                 PortalId="@_portalId"
                 ContentId="@Context.ContentId"
@@ -144,6 +148,19 @@
     private DotNetObjectReference<BbPopoverContent>? _dotNetRef;
     private bool _disposed = false;
     private string _portalId = "";
+    private FloatingConfig _floatingConfig = new();
+
+    protected override void OnParametersSet()
+    {
+        // Popover trigger is open-only (never closes from the trigger); Escape stays C# and
+        // flows focus-restore through the bridge, so it is not a JS-wired escape behavior.
+        _floatingConfig = new FloatingConfig
+        {
+            Kind = "popover",
+            Trigger = "open-only",
+            ClickOutside = CloseOnClickOutside,
+        };
+    }
 
     protected override void OnInitialized()
     {
@@ -238,42 +255,39 @@
         }
     }
 
-    private void HandleContextStateChanged()
+    /// <summary>
+    /// JS→C# bridge: the frozen portal raises this on every JS open-state change. On open, fire
+    /// the ready hooks (replaces the deleted OnReady path); on close, sync the context. Focus
+    /// restore is JS-owned now (the bridge close reason), so no C# RestoreFocus here.
+    /// </summary>
+    private void OnPortalOpenChanged(bool open)
     {
-        _ = InvokeAsync(HandleContextStateChangedAsync);
+        if (open)
+        {
+            Context.NotifyContentReady();
+            if (OnContentReady.HasDelegate)
+            {
+                _ = OnContentReady.InvokeAsync();
+            }
+        }
+        else if (Context.IsOpen)
+        {
+            Context.Close();
+        }
     }
 
-    private async Task HandleContextStateChangedAsync()
+    private void HandleContextStateChanged() => _ = RenderOnStateChangeAsync();
+
+    private async Task RenderOnStateChangeAsync()
     {
         try
         {
-            if (!Context.IsOpen)
-            {
-                // Capture both the trigger ref and the restore flag before yielding.
-                var trigger = Context.State.TriggerElement;
-                var shouldRestoreFocus = Context.State.RestoreFocusOnClose;
-
-                // JS-side click-outside teardown runs inside FloatingPortal's close message;
-                // nothing to clean up here.
-                StateHasChanged();
-
-                // Restore focus to the trigger AFTER close so the now-unmounted popover
-                // isn't the active element when the user next presses Tab. Only restore
-                // for intentional closes (Escape) — click-outside leaves focus where the
-                // user clicked.
-                if (shouldRestoreFocus && trigger.HasValue)
-                {
-                    await FocusManager.RestoreFocus(trigger);
-                }
-            }
-            else
-            {
-                StateHasChanged();
-            }
+            // JS owns positioning/visibility/focus-restore; C# only reflects the state change.
+            await InvokeAsync(StateHasChanged);
         }
         catch (Exception ex) when (ex is ObjectDisposedException or TaskCanceledException)
         {
-            // Component may be disposed during async operation
+            // Component may be disposed during async operation.
         }
     }
 

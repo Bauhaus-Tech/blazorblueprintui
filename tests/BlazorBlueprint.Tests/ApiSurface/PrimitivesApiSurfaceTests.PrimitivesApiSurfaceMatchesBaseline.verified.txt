@@ -339,16 +339,20 @@
   - AnchorElement : ElementReference?
   - BehaviorsProvider : Func<FloatingBehaviors>
   - ChildContent : RenderFragment
+  - Config : FloatingConfig
   - ContentId : String
   - ForceMount : Boolean
   - IsOpen : Boolean
+  - IsOpenChanged : EventCallback<Boolean>
   - MatchAnchorWidth : Boolean
   - Offset : Int32
   - OnPlacementChanged : EventCallback<String>
   - OnReady : EventCallback
   - PortalId : String
+  - RestoreFocusOnClose : Boolean
   - Side : PopoverSide
   - Strategy : PositioningStrategy
+  - TriggerId : String
   - ZIndex : Int32
 
 ### BbHoverCard (BlazorBlueprint.Primitives.HoverCard)

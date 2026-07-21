@@ -47,10 +47,12 @@ test('returns null for non-string / empty / unparseable input', () => {
   assert.equal(parseFloatingConfig('null'), null);
 });
 
-test('returns null when required identifiers are missing', () => {
-  const base = { contentId: 'c', kind: 'popover', trigger: 'open-only' };
-  assert.equal(parseFloatingConfig(JSON.stringify({ ...base, portalId: '' })), null);
-  assert.equal(parseFloatingConfig(JSON.stringify({ portalId: 'p', kind: 'popover', trigger: 'open-only' })), null);
+test('returns null only when portalId is missing (contentId is optional)', () => {
+  assert.equal(parseFloatingConfig(JSON.stringify({ contentId: 'c', kind: 'popover', trigger: 'open-only', portalId: '' })), null);
+  // Positioning-only (tooltip): no contentId → still a valid config, contentId normalized to null.
+  const cfg = parseFloatingConfig(JSON.stringify({ portalId: 'tooltip-portal-1', kind: 'tooltip', trigger: 'hover' }));
+  assert.equal(cfg.portalId, 'tooltip-portal-1');
+  assert.equal(cfg.contentId, null);
 });
 
 test('returns null for an unknown kind or trigger semantics', () => {

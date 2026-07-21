@@ -1,28 +1,35 @@
+using System.Text.Json;
 using BlazorBlueprint.Primitives.Popover;
 using BlazorBlueprint.Primitives.Services;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.JSInterop;
 using Xunit;
 
 namespace BlazorBlueprint.Tests.Primitives;
 
+/// <summary>
+/// Popover under the frozen portal (PLAN-JS-0-RTT.md P1c). Click-outside is declared in the config
+/// blob and wired JS-side; open/close flows through the bridge (openPortalById + openChanged
+/// notify). Escape stays a Blazor @onkeydown whose Context.Close(restoreFocus) reaches JS as the
+/// bridge close reason. The old FloatingService.OpenAsync request path is gone.
+/// </summary>
 public class BbPopoverContentTests : TestContext
 {
+    private const string ManagerModulePath = "./_content/BlazorBlueprint.Primitives/js/primitives/floating-manager.js";
     private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(3);
 
-    private readonly FakeFloatingService _floatingService = new();
-    private readonly FakeFocusManager _focusManager = new();
+    private readonly CapturingNotificationService _notifications = new();
+    private readonly BunitJSModuleInterop _manager;
 
     public BbPopoverContentTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
+        _manager = JSInterop.SetupModule(ManagerModulePath);
+        _manager.Mode = JSRuntimeMode.Loose;
         Services.AddScoped<IPortalService, PortalService>();
-        Services.AddScoped<IFloatingNotificationService, FloatingNotificationService>();
-        Services.AddSingleton<IFloatingService>(_floatingService);
-        Services.AddSingleton<IFocusManager>(_focusManager);
+        Services.AddScoped<IFloatingNotificationService>(_ => _notifications);
         Services.AddLogging();
     }
 
@@ -39,91 +46,95 @@ public class BbPopoverContentTests : TestContext
         return (cut, context);
     }
 
-    private void Open(IRenderedComponent<PopoverTestHost> cut, PopoverContext context, int expectedOpens)
+    private static JsonElement Blob(IRenderedComponent<PopoverTestHost> cut)
     {
+        JsonElement blob = default;
+        cut.WaitForAssertion(() =>
+        {
+            var raw = cut.Find("[data-bb-floating]").GetAttribute("data-bb-floating");
+            blob = JsonDocument.Parse(raw!).RootElement;
+        }, WaitTimeout);
+        return blob;
+    }
+
+    [Fact]
+    public void BlobDeclaresPopoverKindOpenOnlyTriggerAndClickOutside()
+    {
+        var (cut, context) = RenderPopover();
+
+        var blob = Blob(cut);
+        Assert.Equal("popover", blob.GetProperty("kind").GetString());
+        Assert.Equal("open-only", blob.GetProperty("trigger").GetString());
+        Assert.Equal(context.TriggerId, blob.GetProperty("triggerId").GetString());
+
+        var behaviors = blob.GetProperty("behaviors");
+        Assert.True(behaviors.GetProperty("clickOutside").GetBoolean());
+        // Popover has no JS keyboard behaviors — Escape stays a Blazor @onkeydown → bridge close.
+        Assert.False(behaviors.GetProperty("selectKeyboard").GetBoolean());
+        Assert.False(behaviors.GetProperty("menuKeyboard").GetBoolean());
+        Assert.False(behaviors.GetProperty("escape").GetBoolean());
+    }
+
+    [Fact]
+    public void BlobOmitsClickOutsideWhenDisabled()
+    {
+        var (cut, _) = RenderPopover(closeOnClickOutside: false);
+
+        Assert.False(Blob(cut).GetProperty("behaviors").GetProperty("clickOutside").GetBoolean());
+    }
+
+    [Fact]
+    public void OpenDrivesOpenPortalByIdBridge()
+    {
+        var (cut, context) = RenderPopover();
+        var portalId = $"popover-portal-{context.ContentId}";
+
         cut.InvokeAsync(() => context.Open(new ElementReference("trigger-el")));
+
         cut.WaitForAssertion(
-            () => Assert.Equal(expectedOpens, _floatingService.OpenRequests.Count),
+            () => Assert.Contains(_manager.Invocations,
+                i => i.Identifier == "openPortalById" && (string)i.Arguments[0]! == portalId),
             WaitTimeout);
     }
 
     [Fact]
-    public void OpenDeclaresClickOutsideBehaviorExcludingTrigger()
+    public void JsCloseNotifySyncsContextClosed()
     {
         var (cut, context) = RenderPopover();
+        var portalId = $"popover-portal-{context.ContentId}";
+        cut.InvokeAsync(() => context.Open(new ElementReference("trigger-el")));
+        cut.WaitForAssertion(() => Assert.True(context.IsOpen), WaitTimeout);
 
-        Open(cut, context, expectedOpens: 1);
+        // JS dismissed (click-outside) → openChanged=false notify must close the C# context.
+        cut.InvokeAsync(() => _notifications.FireNotify(portalId, "openChanged", "false"));
 
-        var request = Assert.Single(_floatingService.OpenRequests);
-        Assert.Equal(context.ContentId, request.ContentId);
-        Assert.NotNull(request.Behaviors);
-
-        var clickOutside = request.Behaviors!.ClickOutside;
-        Assert.NotNull(clickOutside);
-        Assert.Equal("JsOnClickOutside", clickOutside!.MethodName);
-        Assert.Equal(context.TriggerId, clickOutside.ExcludeElementId);
-        Assert.IsType<DotNetObjectReference<BbPopoverContent>>(clickOutside.DotNetRef);
-
-        // Popover has no keyboard behaviors — Escape stays a Blazor @onkeydown on the content
-        Assert.Null(request.Behaviors.SelectKeyboard);
-        Assert.Null(request.Behaviors.MenuKeyboard);
+        cut.WaitForAssertion(() => Assert.False(context.IsOpen), WaitTimeout);
     }
 
     [Fact]
-    public void OpenWithoutCloseOnClickOutsideDeclaresNoBehaviors()
-    {
-        var (cut, context) = RenderPopover(closeOnClickOutside: false);
-
-        Open(cut, context, expectedOpens: 1);
-
-        var request = Assert.Single(_floatingService.OpenRequests);
-        // No click-outside wanted → nothing to wire JS-side
-        Assert.True(request.Behaviors is null || request.Behaviors.ClickOutside is null);
-    }
-
-    [Fact]
-    public void OpenMakesNoComponentInitiatedClickOutsideImport()
-    {
-        var (cut, context) = RenderPopover();
-
-        Open(cut, context, expectedOpens: 1);
-
-        Assert.DoesNotContain(JSInterop.Invocations, i => InvokesModule(i, "click-outside.js"));
-        Assert.DoesNotContain(JSInterop.Invocations, i => i.Identifier == "onClickOutsideByIds");
-    }
-
-    [Fact]
-    public void ReopenSuppliesSameLiveDotNetRefEachTime()
-    {
-        var (cut, context) = RenderPopover();
-
-        for (var openCount = 1; openCount <= 3; openCount++)
-        {
-            Open(cut, context, expectedOpens: openCount);
-            cut.InvokeAsync(() => context.Close());
-            cut.WaitForAssertion(
-                () => Assert.Equal(openCount, _floatingService.CloseCalls.Count(c => c.Generation == null)),
-                WaitTimeout);
-        }
-
-        var refs = _floatingService.OpenRequests
-            .Select(r => Assert.IsType<DotNetObjectReference<BbPopoverContent>>(r.Behaviors!.ClickOutside!.DotNetRef))
-            .ToList();
-
-        Assert.Same(refs[0], refs[1]);
-        Assert.Same(refs[1], refs[2]);
-        _ = refs[2].Value; // throws ObjectDisposedException if a close path disposed it
-    }
-
-    [Fact]
-    public void ContentReadyFiresOnContentReadyCallback()
+    public void JsOpenNotifyFiresOnContentReadyCallback()
     {
         var ready = 0;
         var (cut, context) = RenderPopover(onContentReady: () => ready++);
+        var portalId = $"popover-portal-{context.ContentId}";
 
-        Open(cut, context, expectedOpens: 1);
+        // The ready hook now fires when JS reports the portal open (replaces the old OnReady path).
+        cut.InvokeAsync(() => _notifications.FireNotify(portalId, "openChanged", "true"));
 
         cut.WaitForAssertion(() => Assert.Equal(1, ready), WaitTimeout);
+    }
+
+    [Fact]
+    public void NoComponentInitiatedClickOutsideImport()
+    {
+        var (cut, context) = RenderPopover();
+        cut.InvokeAsync(() => context.Open(new ElementReference("trigger-el")));
+
+        // Click-outside is wired JS-side from the blob; C# never imports click-outside.js.
+        cut.WaitForAssertion(
+            () => Assert.DoesNotContain(JSInterop.Invocations, i => InvokesModule(i, "click-outside.js")),
+            WaitTimeout);
+        Assert.DoesNotContain(JSInterop.Invocations, i => i.Identifier == "onClickOutsideByIds");
     }
 
     private static bool InvokesModule(JSRuntimeInvocation invocation, string moduleFileName)
@@ -131,44 +142,22 @@ public class BbPopoverContentTests : TestContext
             && invocation.Arguments.Count > 0
             && (invocation.Arguments[0] as string ?? string.Empty).Contains(moduleFileName, StringComparison.Ordinal);
 
-    private sealed class FakeFloatingService : IFloatingService
+    private sealed class CapturingNotificationService : IFloatingNotificationService
     {
-        public List<FloatingOpenRequest> OpenRequests { get; } = new();
+        private readonly Dictionary<string, Action<string, string?>> _handlers = new(StringComparer.Ordinal);
 
-        public List<(string PortalId, long? Generation)> CloseCalls { get; } = new();
+        public void Register(string portalId, Action<string, string?> handler) => _handlers[portalId] = handler;
 
-        public Task<FloatingOpenResult> OpenAsync(FloatingOpenRequest request)
+        public void Unregister(string portalId) => _handlers.Remove(portalId);
+
+        public Task InitializeAsync() => Task.CompletedTask;
+
+        public void FireNotify(string portalId, string kind, string? payload)
         {
-            OpenRequests.Add(request);
-            return Task.FromResult(new FloatingOpenResult
+            if (_handlers.TryGetValue(portalId, out var handler))
             {
-                Succeeded = true,
-                Generation = OpenRequests.Count,
-                Placement = "bottom"
-            });
-        }
-
-        public ValueTask CloseAsync(string portalId, long? generation = null)
-        {
-            CloseCalls.Add((portalId, generation));
-            return ValueTask.CompletedTask;
-        }
-    }
-
-    private sealed class FakeFocusManager : IFocusManager
-    {
-        public Task<IAsyncDisposable> TrapFocus(ElementReference container)
-            => Task.FromResult<IAsyncDisposable>(new NoopAsyncDisposable());
-
-        public Task RestoreFocus(ElementReference? previousElement) => Task.CompletedTask;
-
-        public Task FocusFirst(ElementReference container) => Task.CompletedTask;
-
-        public Task FocusLast(ElementReference container) => Task.CompletedTask;
-
-        private sealed class NoopAsyncDisposable : IAsyncDisposable
-        {
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+                handler(kind, payload);
+            }
         }
     }
 

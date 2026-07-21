@@ -1,29 +1,36 @@
+using System.Text.Json;
 using BlazorBlueprint.Primitives.Select;
 using BlazorBlueprint.Primitives.Services;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.JSInterop;
 using Xunit;
 
 namespace BlazorBlueprint.Tests.Primitives;
 
+/// <summary>
+/// Select under the frozen portal (PLAN-JS-0-RTT.md P1c). Click-outside + select-keyboard are
+/// declared in the config blob and wired JS-side; open/close flows through the bridge. Focus
+/// restore is JS-owned: an intentional close (restoreFocus:true) reaches JS as a "restore" close
+/// reason, a plain close as "programmatic". The old FloatingService.OpenAsync request path is gone.
+/// </summary>
 public class BbSelectContentTests : TestContext
 {
+    private const string ManagerModulePath = "./_content/BlazorBlueprint.Primitives/js/primitives/floating-manager.js";
     private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(3);
 
-    private readonly FakeFloatingService _floatingService = new();
-    private readonly FakeFocusManager _focusManager = new();
+    private readonly CapturingNotificationService _notifications = new();
+    private readonly BunitJSModuleInterop _manager;
 
     public BbSelectContentTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
+        _manager = JSInterop.SetupModule(ManagerModulePath);
+        _manager.Mode = JSRuntimeMode.Loose;
         Services.AddScoped<IPortalService, PortalService>();
-        Services.AddScoped<IFloatingNotificationService, FloatingNotificationService>();
+        Services.AddScoped<IFloatingNotificationService>(_ => _notifications);
         Services.AddScoped<DropdownManagerService>();
-        Services.AddSingleton<IFloatingService>(_floatingService);
-        Services.AddSingleton<IFocusManager>(_focusManager);
         Services.AddLogging();
     }
 
@@ -38,106 +45,112 @@ public class BbSelectContentTests : TestContext
         return (cut, context);
     }
 
-    private void Open(IRenderedComponent<SelectTestHost> cut, SelectContext<string> context, int expectedOpens)
+    private static JsonElement Blob(IRenderedComponent<SelectTestHost> cut, TimeSpan timeout)
     {
+        JsonElement blob = default;
+        cut.WaitForAssertion(() =>
+        {
+            var raw = cut.Find("[data-bb-floating]").GetAttribute("data-bb-floating");
+            blob = JsonDocument.Parse(raw!).RootElement;
+        }, timeout);
+        return blob;
+    }
+
+    [Fact]
+    public void BlobDeclaresSelectKindToggleSingleOpenAndBehaviors()
+    {
+        var (cut, context) = RenderSelect(defaultValue: "banana");
+
+        var blob = Blob(cut, WaitTimeout);
+        Assert.Equal("select", blob.GetProperty("kind").GetString());
+        Assert.Equal("toggle", blob.GetProperty("trigger").GetString());
+        Assert.Equal("select", blob.GetProperty("singleOpenGroup").GetString());
+        Assert.Equal(context.TriggerId, blob.GetProperty("triggerId").GetString());
+
+        var behaviors = blob.GetProperty("behaviors");
+        Assert.True(behaviors.GetProperty("clickOutside").GetBoolean());
+        Assert.True(behaviors.GetProperty("selectKeyboard").GetBoolean());
+        Assert.False(behaviors.GetProperty("menuKeyboard").GetBoolean());
+    }
+
+    [Fact]
+    public void OpenDrivesOpenPortalByIdBridge()
+    {
+        var (cut, context) = RenderSelect();
+        var portalId = $"select-portal-{context.ContentId}";
+
         cut.InvokeAsync(() => context.Open(new ElementReference("trigger-el")));
+
         cut.WaitForAssertion(
-            () => Assert.Equal(expectedOpens, _floatingService.OpenRequests.Count),
+            () => Assert.Contains(_manager.Invocations,
+                i => i.Identifier == "openPortalById" && (string)i.Arguments[0]! == portalId),
             WaitTimeout);
     }
 
     [Fact]
-    public void OpenDeclaresSelectBehaviorsInSingleFloatingRequest()
+    public void IntentionalCloseDrivesRestoreCloseReason()
     {
-        var (cut, context) = RenderSelect(defaultValue: "banana");
+        var (cut, context) = RenderSelect();
+        var portalId = $"select-portal-{context.ContentId}";
+        cut.InvokeAsync(() => context.Open(new ElementReference("trigger-el")));
+        cut.WaitForAssertion(() => Assert.True(context.IsOpen), WaitTimeout);
 
-        Open(cut, context, expectedOpens: 1);
+        cut.InvokeAsync(() => context.Close(restoreFocus: true));
 
-        var request = Assert.Single(_floatingService.OpenRequests);
-        Assert.Equal($"select-portal-{context.ContentId}", request.PortalId);
-        Assert.Equal(context.ContentId, request.ContentId);
-
-        Assert.NotNull(request.Behaviors);
-        var clickOutside = request.Behaviors!.ClickOutside;
-        Assert.NotNull(clickOutside);
-        Assert.Equal("JsOnClickOutside", clickOutside!.MethodName);
-        Assert.Equal(context.TriggerId, clickOutside.ExcludeElementId);
-        Assert.IsType<DotNetObjectReference<BbSelectContent<string>>>(clickOutside.DotNetRef);
-
-        var selectKeyboard = request.Behaviors.SelectKeyboard;
-        Assert.NotNull(selectKeyboard);
-        Assert.Equal("banana", selectKeyboard!.SelectedValue);
-        Assert.Same(clickOutside.DotNetRef, selectKeyboard.DotNetRef);
-
-        Assert.Null(request.Behaviors.MenuKeyboard);
-        Assert.Null(request.Behaviors.FocusSelector);
+        cut.WaitForAssertion(
+            () => Assert.Contains(_manager.Invocations,
+                i => i.Identifier == "closePortalById"
+                    && (string)i.Arguments[0]! == portalId
+                    && (string)i.Arguments[1]! == "restore"),
+            WaitTimeout);
     }
 
     [Fact]
-    public void OpenMakesNoComponentInitiatedJsInteropBesidesTheBatchedCall()
+    public void PlainCloseDrivesProgrammaticCloseReason()
     {
         var (cut, context) = RenderSelect();
+        var portalId = $"select-portal-{context.ContentId}";
+        cut.InvokeAsync(() => context.Open(new ElementReference("trigger-el")));
+        cut.WaitForAssertion(() => Assert.True(context.IsOpen), WaitTimeout);
 
-        Open(cut, context, expectedOpens: 1);
+        cut.InvokeAsync(() => context.Close());
 
-        // The whole open must be the single FloatingService call — the component must no
-        // longer import select.js / click-outside.js or invoke their functions per open
+        cut.WaitForAssertion(
+            () => Assert.Contains(_manager.Invocations,
+                i => i.Identifier == "closePortalById"
+                    && (string)i.Arguments[0]! == portalId
+                    && (string)i.Arguments[1]! == "programmatic"),
+            WaitTimeout);
+    }
+
+    [Fact]
+    public void JsCloseNotifySyncsContextClosed()
+    {
+        var (cut, context) = RenderSelect();
+        var portalId = $"select-portal-{context.ContentId}";
+        cut.InvokeAsync(() => context.Open(new ElementReference("trigger-el")));
+        cut.WaitForAssertion(() => Assert.True(context.IsOpen), WaitTimeout);
+
+        cut.InvokeAsync(() => _notifications.FireNotify(portalId, "openChanged", "false"));
+
+        cut.WaitForAssertion(() => Assert.False(context.IsOpen), WaitTimeout);
+    }
+
+    [Fact]
+    public void NoComponentInitiatedSelectOrClickOutsideImport()
+    {
+        var (cut, context) = RenderSelect();
+        cut.InvokeAsync(() => context.Open(new ElementReference("trigger-el")));
+        var portalId = $"select-portal-{context.ContentId}";
+        cut.WaitForAssertion(
+            () => Assert.Contains(_manager.Invocations, i => i.Identifier == "openPortalById" && (string)i.Arguments[0]! == portalId),
+            WaitTimeout);
+
+        // Keyboard/click-outside are wired JS-side from the blob; C# imports none of their modules.
         Assert.DoesNotContain(JSInterop.Invocations, i => InvokesModule(i, "select.js"));
         Assert.DoesNotContain(JSInterop.Invocations, i => InvokesModule(i, "click-outside.js"));
         Assert.DoesNotContain(JSInterop.Invocations, i => i.Identifier == "focusInitialOption");
         Assert.DoesNotContain(JSInterop.Invocations, i => i.Identifier == "setupKeyboardNavigation");
-    }
-
-    [Fact]
-    public void ReopenSuppliesSameLiveDotNetRefEachTime()
-    {
-        var (cut, context) = RenderSelect();
-
-        for (var openCount = 1; openCount <= 3; openCount++)
-        {
-            Open(cut, context, expectedOpens: openCount);
-            cut.InvokeAsync(() => context.Close());
-            cut.WaitForAssertion(
-                () => Assert.Equal(openCount, _floatingService.CloseCalls.Count(c => c.Generation == null)),
-                WaitTimeout);
-        }
-
-        Assert.Equal(3, _floatingService.OpenRequests.Count);
-        var refs = _floatingService.OpenRequests
-            .Select(r => Assert.IsType<DotNetObjectReference<BbSelectContent<string>>>(r.Behaviors!.ClickOutside!.DotNetRef))
-            .ToList();
-
-        // Component-scoped lifetime: same instance every open, still usable after closes
-        Assert.Same(refs[0], refs[1]);
-        Assert.Same(refs[1], refs[2]);
-        _ = refs[2].Value; // throws ObjectDisposedException if a close path disposed it
-    }
-
-    [Fact]
-    public void IntentionalCloseRestoresFocusToTrigger()
-    {
-        var (cut, context) = RenderSelect();
-
-        Open(cut, context, expectedOpens: 1);
-        cut.InvokeAsync(() => context.Close(restoreFocus: true));
-
-        cut.WaitForAssertion(
-            () => Assert.Contains(_focusManager.RestoredElements, e => e?.Id == "trigger-el"),
-            WaitTimeout);
-    }
-
-    [Fact]
-    public void CloseWithoutRestoreFlagLeavesFocusAlone()
-    {
-        var (cut, context) = RenderSelect();
-
-        Open(cut, context, expectedOpens: 1);
-        cut.InvokeAsync(() => context.Close());
-
-        cut.WaitForAssertion(
-            () => Assert.Contains(_floatingService.CloseCalls, c => c.Generation == null),
-            WaitTimeout);
-        Assert.Empty(_focusManager.RestoredElements);
     }
 
     private static bool InvokesModule(JSRuntimeInvocation invocation, string moduleFileName)
@@ -145,50 +158,22 @@ public class BbSelectContentTests : TestContext
             && invocation.Arguments.Count > 0
             && (invocation.Arguments[0] as string ?? string.Empty).Contains(moduleFileName, StringComparison.Ordinal);
 
-    private sealed class FakeFloatingService : IFloatingService
+    private sealed class CapturingNotificationService : IFloatingNotificationService
     {
-        public List<FloatingOpenRequest> OpenRequests { get; } = new();
+        private readonly Dictionary<string, Action<string, string?>> _handlers = new(StringComparer.Ordinal);
 
-        public List<(string PortalId, long? Generation)> CloseCalls { get; } = new();
+        public void Register(string portalId, Action<string, string?> handler) => _handlers[portalId] = handler;
 
-        public Task<FloatingOpenResult> OpenAsync(FloatingOpenRequest request)
+        public void Unregister(string portalId) => _handlers.Remove(portalId);
+
+        public Task InitializeAsync() => Task.CompletedTask;
+
+        public void FireNotify(string portalId, string kind, string? payload)
         {
-            OpenRequests.Add(request);
-            return Task.FromResult(new FloatingOpenResult
+            if (_handlers.TryGetValue(portalId, out var handler))
             {
-                Succeeded = true,
-                Generation = OpenRequests.Count,
-                Placement = "bottom-start"
-            });
-        }
-
-        public ValueTask CloseAsync(string portalId, long? generation = null)
-        {
-            CloseCalls.Add((portalId, generation));
-            return ValueTask.CompletedTask;
-        }
-    }
-
-    private sealed class FakeFocusManager : IFocusManager
-    {
-        public List<ElementReference?> RestoredElements { get; } = new();
-
-        public Task<IAsyncDisposable> TrapFocus(ElementReference container)
-            => Task.FromResult<IAsyncDisposable>(new NoopAsyncDisposable());
-
-        public Task RestoreFocus(ElementReference? previousElement)
-        {
-            RestoredElements.Add(previousElement);
-            return Task.CompletedTask;
-        }
-
-        public Task FocusFirst(ElementReference container) => Task.CompletedTask;
-
-        public Task FocusLast(ElementReference container) => Task.CompletedTask;
-
-        private sealed class NoopAsyncDisposable : IAsyncDisposable
-        {
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+                handler(kind, payload);
+            }
         }
     }
 

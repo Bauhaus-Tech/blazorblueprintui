@@ -4,19 +4,23 @@
 @using BlazorBlueprint.Primitives.Floating
 @using BlazorBlueprint.Primitives.Services
 @using Microsoft.JSInterop
-@inject IFocusManager FocusManager
 @implements IAsyncDisposable
 
 @*
     SelectContent primitive - headless dropdown container.
-    Uses FloatingPortal for portal/positioning infrastructure.
-    Select-specific behavior (keyboard navigation, initial-option focus, click-outside)
-    is declared via BehaviorsProvider and wired JS-side inside the single batched open.
+    Uses FloatingPortal (frozen, JS-owned) for portal/positioning infrastructure.
+    Select-specific behavior (keyboard navigation, initial-option focus, click-outside) is
+    declared in the config blob and wired JS-side; open/close is driven through the bridge
+    while the trigger/selection stay C# until P1d/P2.
 *@
 
 @if (_context != null)
 {
     <BbFloatingPortal IsOpen="@(_context.IsOpen)"
+                    IsOpenChanged="@OnPortalOpenChanged"
+                    Config="@_floatingConfig"
+                    RestoreFocusOnClose="@(_context.State.RestoreFocusOnClose)"
+                    TriggerId="@_context.TriggerId"
                     AnchorElement="@_context.State.TriggerElement"
                     PortalId="@_portalId"
                     ContentId="@_context.ContentId"
@@ -44,6 +48,21 @@
     private bool _wasOpen = false;
     private bool _disposed = false;
     private string _portalId = "";
+    private FloatingConfig _floatingConfig = new();
+
+    protected override void OnParametersSet()
+    {
+        // Select opens with a toggle trigger, is mutually exclusive with other Selects only
+        // (kind-scoped single-open), and wires click-outside + select-keyboard JS-side.
+        _floatingConfig = new FloatingConfig
+        {
+            Kind = "select",
+            Trigger = "toggle",
+            SingleOpenGroup = "select",
+            ClickOutside = true,
+            SelectKeyboard = true,
+        };
+    }
 
     /// <summary>
     /// Content to render inside the select dropdown.
@@ -172,44 +191,43 @@
         _wasOpen = true;
     }
 
-    private void HandleContextStateChanged()
+    /// <summary>
+    /// JS→C# bridge: the frozen portal raises this on every JS open-state change. On open, set the
+    /// C# visual focus (replaces the deleted OnReady path); on close, sync the context. Focus
+    /// restore is JS-owned now (the bridge close reason / JS select-keyboard), so no C# restore.
+    /// </summary>
+    private void OnPortalOpenChanged(bool open)
     {
-        _ = InvokeAsync(HandleContextStateChangedAsync);
+        if (_context == null)
+        {
+            return;
+        }
+        if (open)
+        {
+            _context.FocusSelectedOrFirst();
+        }
+        else if (_context.IsOpen)
+        {
+            _context.Close();
+        }
     }
 
-    private async Task HandleContextStateChangedAsync()
+    private void HandleContextStateChanged() => _ = RenderOnStateChangeAsync();
+
+    private async Task RenderOnStateChangeAsync()
     {
         try
         {
-            // When context closes after having been open, restore focus if requested.
-            // JS-side cleanups (keyboard nav, click-outside) run inside FloatingPortal's
-            // single close message — nothing to tear down here. _wasOpen (set when the
-            // open completed) gates this instead of any interop-setup flag.
+            // JS owns close visibility + focus-restore now; C# only clears its open flag and re-renders.
             if (_context?.IsOpen == false && _wasOpen)
             {
                 _wasOpen = false;
-
-                // Capture both the trigger ref and the restore flag before yielding.
-                // State.TriggerElement is still populated at this point (Close() doesn't
-                // clear it), but we read it eagerly in case anything else mutates state.
-                var trigger = _context.State.TriggerElement;
-                var shouldRestoreFocus = _context.State.RestoreFocusOnClose;
-
-                StateHasChanged();
-
-                // Restore focus to the trigger AFTER close so the now-unmounted listbox
-                // isn't the active element when the user next presses Tab. Only restore
-                // for intentional closes (Escape, selection) — click-outside and Tab
-                // leave focus where the user intentionally moved it.
-                if (shouldRestoreFocus && trigger.HasValue)
-                {
-                    await FocusManager.RestoreFocus(trigger);
-                }
             }
+            await InvokeAsync(StateHasChanged);
         }
         catch (Exception ex) when (ex is ObjectDisposedException or TaskCanceledException)
         {
-            // Component may be disposed during async operation
+            // Component may be disposed during async operation.
         }
     }
 

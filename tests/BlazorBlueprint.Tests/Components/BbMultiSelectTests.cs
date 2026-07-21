@@ -13,16 +13,16 @@ public class BbMultiSelectTests : TestContext
 {
     private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(3);
 
-    private readonly FakeFloatingService _floatingService = new();
+    private readonly CapturingNotificationService _notifications = new();
 
     public BbMultiSelectTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         // MultiSelect pulls in the full styled-component graph (popover, portal, focus,
-        // localizer). Register everything, then override the floating service with a fake
-        // so opening the popover completes deterministically without real JS positioning.
+        // localizer). Register everything, then override the notification service so the test
+        // can simulate the JS→C# open notify that drives content-ready under the portal freeze.
         Services.AddBlazorBlueprintComponents();
-        Services.AddSingleton<IFloatingService>(_floatingService);
+        Services.AddScoped<IFloatingNotificationService>(_ => _notifications);
     }
 
     private static readonly SelectOption<string>[] Options =
@@ -40,6 +40,7 @@ public class BbMultiSelectTests : TestContext
 
         // Open the popover by clicking the trigger (role=combobox).
         cut.Find("[role=combobox]").Click();
+        cut.InvokeAsync(() => _notifications.FireNotifyAll("openChanged", "true"));
 
         // The search input must be the one and only data-autofocus target so the portal.js
         // observer focuses it JS-side on reveal (the zero-interop replacement for the removed
@@ -55,8 +56,10 @@ public class BbMultiSelectTests : TestContext
             .Add(p => p.Options, Options));
 
         // First open: search input is the sole data-autofocus target and keyboard setup runs
-        // from HandleContentReady (which flips _jsSetupDone = true).
+        // from HandleContentReady (which flips _jsSetupDone = true). Under the portal freeze,
+        // content-ready fires on the JS open notify, which the test simulates.
         cut.Find("[role=combobox]").Click();
+        await cut.InvokeAsync(() => _notifications.FireNotifyAll("openChanged", "true"));
         AssertSingleSearchAutofocus(cut);
 
         // Close via the real Escape entry point (JSInvokable HandleEscape — what the JS keyboard
@@ -79,6 +82,7 @@ public class BbMultiSelectTests : TestContext
         // are reused, and HandleContentReady must re-wire — so the search input regains its
         // single data-autofocus target rather than staying unfocused.
         cut.Find("[role=combobox]").Click();
+        await cut.InvokeAsync(() => _notifications.FireNotifyAll("openChanged", "true"));
         AssertSingleSearchAutofocus(cut);
     }
 
@@ -91,12 +95,24 @@ public class BbMultiSelectTests : TestContext
             Assert.Contains("-search", autofocus[0].Id);
         }, WaitTimeout);
 
-    private sealed class FakeFloatingService : IFloatingService
+    private sealed class CapturingNotificationService : IFloatingNotificationService
     {
-        public Task<FloatingOpenResult> OpenAsync(FloatingOpenRequest request)
-            => Task.FromResult(new FloatingOpenResult { Succeeded = true, Placement = "bottom" });
+        private readonly Dictionary<string, Action<string, string?>> _handlers = new(StringComparer.Ordinal);
 
-        public ValueTask CloseAsync(string portalId, long? generation = null) => ValueTask.CompletedTask;
+        public void Register(string portalId, Action<string, string?> handler) => _handlers[portalId] = handler;
+
+        public void Unregister(string portalId) => _handlers.Remove(portalId);
+
+        public Task InitializeAsync() => Task.CompletedTask;
+
+        // Fire to every registered portal — the test does not need to know the popover's portal id.
+        public void FireNotifyAll(string kind, string? payload)
+        {
+            foreach (var handler in _handlers.Values.ToList())
+            {
+                handler(kind, payload);
+            }
+        }
     }
 
     private sealed class MultiSelectTestHost : ComponentBase

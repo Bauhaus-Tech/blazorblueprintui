@@ -3,18 +3,20 @@
 @using BlazorBlueprint.Primitives.Floating
 @using BlazorBlueprint.Primitives.Services
 @using Microsoft.JSInterop
-@inject IFocusManager FocusManager
 @implements IAsyncDisposable
 
 @*
     DropdownMenuContent is the main content container for the dropdown menu.
-    Uses FloatingPortal for portal/positioning infrastructure. Click-outside and menu
-    keyboard navigation are declared via BehaviorsProvider and wired JS-side inside the
-    single batched open; MatchTriggerWidth flows through the portal's size middleware and
-    is reproduced in the portal's own style so re-renders don't clobber the width.
+    Uses FloatingPortal (frozen, JS-owned) for portal/positioning infrastructure. Click-outside
+    and menu keyboard navigation are declared in the config blob and wired JS-side; open/close
+    is driven through the bridge while the trigger/item activation stay C# until P6.
 *@
 
 <BbFloatingPortal IsOpen="@(Context.IsOpen && Context.State.TriggerElement.HasValue)"
+                IsOpenChanged="@OnPortalOpenChanged"
+                Config="@_floatingConfig"
+                RestoreFocusOnClose="@Context.State.RestoreFocusOnClose"
+                TriggerId="@Context.TriggerId"
                 AnchorElement="@Context.State.TriggerElement"
                 PortalId="@_portalId"
                 ContentId="@Context.ContentId"
@@ -136,6 +138,21 @@
     private DotNetObjectReference<BbDropdownMenuContent>? _dotNetRef;
     private bool _disposed = false;
     private string _portalId = "";
+    private FloatingConfig _floatingConfig = new();
+
+    protected override void OnParametersSet()
+    {
+        // Menu opens with a toggle trigger, no cross-kind single-open, and wires click-outside +
+        // menu-keyboard JS-side (arrow-nav survives the freeze; only Escape callbacks are a JS close).
+        _floatingConfig = new FloatingConfig
+        {
+            Kind = "menu",
+            Trigger = "toggle",
+            ClickOutside = CloseOnClickOutside,
+            MenuKeyboard = true,
+            MenuLoop = Loop,
+        };
+    }
 
     protected override void OnInitialized()
     {
@@ -230,42 +247,31 @@
         }
     }
 
-    private void HandleContextStateChanged()
+    /// <summary>
+    /// JS→C# bridge: the frozen portal raises this on every JS open-state change. On close, sync the
+    /// context. Focus restore is JS-owned now (menu-keyboard Escape / the bridge close reason), so
+    /// there is no C# RestoreFocus here — the same single-authority rule as Popover (finding C).
+    /// </summary>
+    private void OnPortalOpenChanged(bool open)
     {
-        _ = InvokeAsync(HandleContextStateChangedAsync);
+        if (!open && Context.IsOpen)
+        {
+            Context.Close();
+        }
     }
 
-    private async Task HandleContextStateChangedAsync()
+    private void HandleContextStateChanged() => _ = RenderOnStateChangeAsync();
+
+    private async Task RenderOnStateChangeAsync()
     {
         try
         {
-            if (!Context.IsOpen)
-            {
-                // Capture both the trigger ref and the restore flag before yielding.
-                var trigger = Context.State.TriggerElement;
-                var shouldRestoreFocus = Context.State.RestoreFocusOnClose;
-
-                // JS-side click-outside/keyboard teardown runs inside FloatingPortal's close
-                // message; nothing to clean up here.
-                StateHasChanged();
-
-                // Restore focus to the trigger AFTER close so the now-unmounted menu
-                // isn't the active element when the user next presses Tab. Only restore
-                // for intentional closes (Escape, item activation) — click-outside
-                // leaves focus where the user clicked.
-                if (shouldRestoreFocus && trigger.HasValue)
-                {
-                    await FocusManager.RestoreFocus(trigger);
-                }
-            }
-            else
-            {
-                StateHasChanged();
-            }
+            // JS owns positioning/visibility/focus-restore; C# only reflects the state change.
+            await InvokeAsync(StateHasChanged);
         }
         catch (Exception ex) when (ex is ObjectDisposedException or TaskCanceledException)
         {
-            // Component may be disposed during async operation
+            // Component may be disposed during async operation.
         }
     }
 

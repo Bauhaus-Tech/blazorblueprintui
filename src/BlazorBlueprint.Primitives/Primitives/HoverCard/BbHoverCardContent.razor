@@ -11,6 +11,8 @@
 *@
 
 <BbFloatingPortal IsOpen="@(Context.IsOpen && Context.State.TriggerElement.HasValue)"
+                Config="@_floatingConfig"
+                TriggerId="@Context.TriggerId"
                 AnchorElement="@Context.State.TriggerElement"
                 PortalId="@_portalId"
                 Side="@Side"
@@ -61,6 +63,10 @@
 
     private System.Timers.Timer? _closeTimer;
     private string _portalId = "";
+    // Positioning-only (no contentId in the blob → JS shows/hides the wrapper immediately, no
+    // content-animation dance). Hover open/close stays C# (the timers below) until P6; the bridge
+    // just positions and reveals. Mapped to the popover kind (no dedicated hovercard kind).
+    private readonly FloatingConfig _floatingConfig = new() { Kind = "popover", Trigger = "hover" };
 
     protected override void OnInitialized()
     {

@@ -32,7 +32,9 @@ export function parseFloatingConfig(json) {
   }
 
   const { portalId, triggerId, contentId, kind, trigger } = raw;
-  if (!isNonEmptyString(portalId) || !isNonEmptyString(contentId)) {
+  // contentId is optional: positioning-only kinds (tooltip, hovercard-as-popover) have no inner
+  // content element, so JS shows/hides the wrapper directly and skips content-element steps.
+  if (!isNonEmptyString(portalId)) {
     return null;
   }
   if (!KINDS.has(kind) || !TRIGGERS.has(trigger)) {
@@ -45,7 +47,7 @@ export function parseFloatingConfig(json) {
   return {
     portalId,
     triggerId: isNonEmptyString(triggerId) ? triggerId : null,
-    contentId,
+    contentId: isNonEmptyString(contentId) ? contentId : null,
     kind,
     trigger,
     singleOpenGroup: isNonEmptyString(raw.singleOpenGroup) ? raw.singleOpenGroup : null,
