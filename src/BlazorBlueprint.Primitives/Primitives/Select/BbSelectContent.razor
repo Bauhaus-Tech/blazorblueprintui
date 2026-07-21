@@ -15,8 +15,10 @@
 
 @if (_context != null)
 {
-    <BbFloatingPortal IsOpen="@(_context.IsOpen)"
+    <BbFloatingPortal @ref="_portal"
+                    IsOpen="@(_context.IsOpen)"
                     IsOpenChanged="@OnPortalOpenChanged"
+                    OnValueNotified="@OnPortalValueChanged"
                     Config="@_floatingConfig"
                     RestoreFocusOnClose="@(_context.State.RestoreFocusOnClose)"
                     TriggerId="@_context.TriggerId"
@@ -38,6 +40,14 @@
 
     private string _portalId = "";
     private FloatingConfig _floatingConfig = new();
+    private BbFloatingPortal? _portal;
+
+    // Value-comparison echo-guard for the downward push (§2.7). _lastReflectedValue is what JS
+    // currently reflects: updated when a JS valueChanged notify is applied, compared against on
+    // every context state change so only an external (form reset / programmatic) value change
+    // pushes down to JS. _applyingNotification suppresses the push for the notify's own re-render.
+    private TValue? _lastReflectedValue;
+    private bool _applyingNotification;
 
     protected override void OnParametersSet()
     {
@@ -104,6 +114,9 @@
         }
 
         _portalId = _context.PortalId;
+        // Seed the echo-guard with the value JS reflects at mount (the frozen initial render already
+        // shows it, so no push is needed on load).
+        _lastReflectedValue = _context.Value;
 
         // Subscribe to context state changes for cleanup
         _context.OnStateChanged += HandleContextStateChanged;
@@ -161,7 +174,59 @@
         }
     }
 
-    private void HandleContextStateChanged() => _ = RenderOnStateChangeAsync();
+    /// <summary>
+    /// JS→C# value bridge (§2.7): the frozen portal raises this on a JS <c>valueChanged</c> notify.
+    /// JS has already updated the item markers/label and closed the panel; mirror the authoritative
+    /// value into the context (which fires <c>ValueChanged</c>/<c>EditContext</c>). The echo-guard is
+    /// primed here so the resulting re-render doesn't push the same value back down to JS.
+    /// </summary>
+    private void OnPortalValueChanged(string? registrationId)
+    {
+        if (_context == null || registrationId == null)
+        {
+            return;
+        }
+
+        _applyingNotification = true;
+        try
+        {
+            _context.SelectValueFromNotification(registrationId);
+        }
+        finally
+        {
+            _lastReflectedValue = _context.Value;
+            _applyingNotification = false;
+        }
+    }
+
+    private void HandleContextStateChanged()
+    {
+        MaybePushValueState();
+        _ = RenderOnStateChangeAsync();
+    }
+
+    /// <summary>
+    /// Downward push (§2.7): when the authoritative value diverges from what JS reflects — an
+    /// external change (form reset, programmatic <c>SetValue</c>), never a JS-originated notify —
+    /// reconcile JS with one fire-and-forget <c>applyValueState</c>. Suppressed while a notify is
+    /// being applied, and a no-op when the values already agree (open/close/hover state changes).
+    /// </summary>
+    private void MaybePushValueState()
+    {
+        if (_context == null || _applyingNotification || _portal == null)
+        {
+            return;
+        }
+        if (EqualityComparer<TValue?>.Default.Equals(_context.Value, _lastReflectedValue))
+        {
+            return;
+        }
+
+        _lastReflectedValue = _context.Value;
+        var key = _context.GetRegistrationIdForValue(_context.Value);
+        var label = key == null ? null : (_context.GetDisplayTextForValue(_context.Value) ?? _context.DisplayText);
+        _ = _portal.PushValueStateAsync(key, label);
+    }
 
     private async Task RenderOnStateChangeAsync()
     {

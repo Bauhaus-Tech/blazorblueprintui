@@ -2,23 +2,35 @@
 @namespace BlazorBlueprint.Primitives.Select
 @implements IDisposable
 
-@* SelectValue - displays the selected value's display text or a placeholder *@
+@*
+    SelectValue - displays the selected value's display text or a placeholder.
+    JS-owned label (PLAN-JS-0-RTT.md P2): the default (no ChildContent) renders a single span
+    carrying data-bb-select-value whose textContent + data-bb-placeholder-shown JS writes on
+    selection with zero round trips. The text is a FROZEN initial snapshot (§1.2) so C# re-renders
+    never clobber the live value JS wrote; data-bb-placeholder carries the placeholder text JS
+    restores when the value is cleared. The rich-template (ChildContent) form has no such span, so
+    JS leaves it C#-owned — it updates from the value notify re-render (one round trip), the
+    documented exception for custom label markup.
+*@
 @if (ChildContent != null)
 {
     @ChildContent(DisplayText ?? "")
 }
-else if (!string.IsNullOrEmpty(DisplayText))
-{
-    <span @attributes="AdditionalAttributes">@DisplayText</span>
-}
 else
 {
-    <span @attributes="AdditionalAttributes" style="opacity: 0.5">@Placeholder</span>
+    <span data-bb-select-value
+          data-bb-placeholder-shown="@(_hasInitialValue ? "false" : "true")"
+          data-bb-placeholder="@Placeholder"
+          @attributes="AdditionalAttributes">@_initialText</span>
 }
 
 @code {
     [CascadingParameter]
     private SelectContext<TValue>? Context { get; set; }
+
+    // Frozen label baseline captured at creation. JS owns the live textContent after mount.
+    private string? _initialText;
+    private bool _hasInitialValue;
 
     /// <summary>
     /// Placeholder text displayed when no value is selected.
@@ -40,10 +52,14 @@ else
     [Parameter(CaptureUnmatchedValues = true)]
     public Dictionary<string, object>? AdditionalAttributes { get; set; }
 
+    private bool _baselineLocked;
+
     private string? DisplayText => Context?.DisplayText;
 
     protected override void OnInitialized()
     {
+        CaptureBaseline();
+
         if (Context != null)
         {
             Context.OnStateChanged += HandleStateChanged;
@@ -52,7 +68,43 @@ else
 
     private void HandleStateChanged()
     {
+        if (ChildContent != null)
+        {
+            // Rich-template form: always live from context state (documented 1-RTT case).
+            StateHasChanged();
+            return;
+        }
+        if (_baselineLocked)
+        {
+            // JS owns the label after the first open — never rewrite it from C# state.
+            return;
+        }
+        if (Context?.IsOpen == true)
+        {
+            // First open: freeze. JS is the label's authority from here. Capture the resolved
+            // baseline AT lock time (not the possibly-stale pre-open snapshot) so a Select rendered
+            // already-open with a preselected compositional value — whose item registers after the
+            // open — still shows the correct text.
+            _baselineLocked = true;
+            var before = _initialText;
+            CaptureBaseline();
+            if (!string.Equals(_initialText, before, StringComparison.Ordinal))
+            {
+                StateHasChanged();
+            }
+            return;
+        }
+        // Pre-open: reflect mount-time/programmatic display-text updates so a preselected
+        // compositional value resolves once its matching item registers.
+        CaptureBaseline();
         StateHasChanged();
+    }
+
+    private void CaptureBaseline()
+    {
+        var display = DisplayText;
+        _hasInitialValue = !string.IsNullOrEmpty(display);
+        _initialText = _hasInitialValue ? display : Placeholder;
     }
 
     public void Dispose()

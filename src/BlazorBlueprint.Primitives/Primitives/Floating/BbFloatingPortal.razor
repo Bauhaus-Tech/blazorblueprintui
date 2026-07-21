@@ -47,6 +47,14 @@
     public EventCallback<bool> IsOpenChanged { get; set; }
 
     /// <summary>
+    /// Raised when JS reports a value change (via the <c>valueChanged</c> notify) so the owning
+    /// component can mirror the authoritative selection into its context. The payload is the
+    /// kind-specific, state-bearing value key JS sent (e.g. a Select item's registration id).
+    /// </summary>
+    [Parameter]
+    public EventCallback<string?> OnValueNotified { get; set; }
+
+    /// <summary>
     /// Declarative behavior/semantics serialized into the <c>data-bb-floating</c> blob. When null,
     /// a default popover-kind toggle config is used.
     /// </summary>
@@ -249,20 +257,54 @@
     /// </summary>
     private void HandleNotify(string kind, string? payload)
     {
-        if (kind != "openChanged")
+        if (kind == "openChanged")
         {
+            var open = payload == "true";
+            _ = InvokeAsync(async () =>
+            {
+                _jsOpenState = open;
+                if (IsOpenChanged.HasDelegate)
+                {
+                    await IsOpenChanged.InvokeAsync(open);
+                }
+            });
             return;
         }
 
-        var open = payload == "true";
-        _ = InvokeAsync(async () =>
+        if (kind == "valueChanged")
         {
-            _jsOpenState = open;
-            if (IsOpenChanged.HasDelegate)
+            _ = InvokeAsync(async () =>
             {
-                await IsOpenChanged.InvokeAsync(open);
-            }
-        });
+                if (OnValueNotified.HasDelegate)
+                {
+                    await OnValueNotified.InvokeAsync(payload);
+                }
+            });
+        }
+    }
+
+    /// <summary>
+    /// C#→JS downward push (§2.7): reconciles the JS-owned selection markers and trigger label to
+    /// an authoritative value set outside JS (form reset, programmatic <c>SetValue</c>). One
+    /// fire-and-forget interop call, gated by the owning component's value-comparison echo-guard.
+    /// </summary>
+    /// <param name="selectedKey">The value key to mark selected, or null to clear the selection.</param>
+    /// <param name="label">The trigger label text, or null when clearing.</param>
+    internal async Task PushValueStateAsync(string? selectedKey, string? label)
+    {
+        try
+        {
+            var module = await GetManagerModuleAsync();
+            await module.InvokeVoidAsync("applyValueState", PortalId, selectedKey, label);
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException or ObjectDisposedException)
+        {
+            // Circuit disconnect / module-load failure: JS state self-heals on the next interaction.
+        }
+        catch (Exception ex)
+        {
+            LogBridgeFailed(Logger, PortalId, ex.Message, ex);
+        }
     }
 
     private async Task<IJSObjectReference> GetManagerModuleAsync()

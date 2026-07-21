@@ -890,6 +890,15 @@
     visibility: visible;
     pointer-events: auto;
   }
+
+  /* JS-owned Select trigger label placeholder styling (PLAN-JS-0-RTT.md P2, §2.6).
+     JS writes the label's textContent and flips data-bb-placeholder-shown with zero round
+     trips; CSS keyed on that attribute renders the muted placeholder colour. This rides the
+     auto-loaded bundle so holmyv2 and the primitive SelectValue (unstyled by design) both get
+     it — headless Primitives-only consumers include the same snippet (docs/floating-authority.md). */
+  [data-bb-select-value][data-bb-placeholder-shown="true"] {
+    color: var(--muted-foreground);
+  }
 }
 
 } /* end @layer bb */

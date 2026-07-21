@@ -154,17 +154,19 @@
         {
             var valueChanged = !EqualityComparer<TValue>.Default.Equals(_state.ControlledValue, Value);
             _state.ControlledValue = Value;
-            _context.State.Value = Value;
 
-            // Only update DisplayText when the value actually changed.
-            // Without this guard, every parent re-render (e.g. sibling control change)
-            // would reset DisplayText. With ForceMount="false", items are destroyed
-            // when the dropdown closes, so GetDisplayTextForValue returns null and
-            // the fallback produces Value.ToString() ("apple" instead of "Apple").
             if (valueChanged)
             {
-                _context.SetDisplayText(_context.GetDisplayTextForValue(Value)
+                // Update value + display text and ALWAYS raise a state change (keyed on value, not
+                // text) so BbSelectContent's downward-push echo-guard reconciles JS by value even
+                // when two values share a display text (§2.7). SetValueFromParameter sets State.Value.
+                _context.SetValueFromParameter(Value, _context.GetDisplayTextForValue(Value)
                     ?? GetDisplayText(Value));
+            }
+            else
+            {
+                // Value unchanged: keep State.Value in sync without a redundant notify/re-render.
+                _context.State.Value = Value;
             }
         }
 

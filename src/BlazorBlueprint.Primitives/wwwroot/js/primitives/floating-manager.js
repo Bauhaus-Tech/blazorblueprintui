@@ -340,6 +340,15 @@ function onDocumentClick(e) {
   if (!target || !target.closest) {
     return;
   }
+
+  // Item selection inside a JS-owned open portal (P2). A keyboard Enter/Space also lands here:
+  // select.js's selectFocusedOption calls the focused option's .click(), which dispatches a
+  // click this delegated capture listener handles — one selection path for mouse and keyboard.
+  const option = target.closest('[role="option"]');
+  if (option && handleOptionClick(option)) {
+    return;
+  }
+
   const trigger = target.closest('[data-bb-trigger-click], [data-bb-trigger]');
   if (!trigger || isDisabled(trigger)) {
     return;
@@ -424,6 +433,78 @@ function onDocumentMouseover(e) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Item selection (§P2) — JS owns the selected-item markers, the trigger label, and the value
+// notify. Only Select participates here; Combobox/MultiSelect selection lands in P3/P4.
+// ---------------------------------------------------------------------------
+
+function optionIsDisabled(option) {
+  return option.getAttribute('data-disabled') === 'true' || option.getAttribute('aria-disabled') === 'true';
+}
+
+function handleOptionClick(option) {
+  const wrapper = option.closest('[data-portal-content]');
+  if (!wrapper || !openPortals.has(wrapper.id)) {
+    return false;
+  }
+  const config = openPortals.get(wrapper.id);
+  if (config.kind !== 'select') {
+    // Not JS-owned selection yet — let the event fall through to whatever else handles it.
+    return false;
+  }
+  // Consume the click for a Select option; ignore it when the option is disabled.
+  if (!optionIsDisabled(option)) {
+    selectOption(config, wrapper, option);
+  }
+  return true;
+}
+
+function selectOption(config, wrapper, option) {
+  const content = config.contentId ? document.getElementById(config.contentId) : wrapper;
+  const valueKey = option.getAttribute('data-bb-value-key');
+  markSelected(content, valueKey);
+  updateSelectLabel(config, option.getAttribute('data-bb-label'), valueKey != null);
+  // State-bearing notify: the item's value key (its registration id); C# resolves it to TValue.
+  notify(config.portalId, 'valueChanged', valueKey);
+  if (config.closeOnSelect) {
+    // reason "select" applies the config-driven focus restore (restoreFocusOnSelect).
+    closePortal(config.portalId, 'select');
+  }
+}
+
+// Writes the single-selection markers CSS/ARIA key on: exactly the option whose value key matches
+// is aria-selected/checked, everything else unchecked. A null key clears the selection.
+function markSelected(content, valueKey) {
+  if (!content) {
+    return;
+  }
+  content.querySelectorAll('[role="option"]').forEach((o) => {
+    const selected = valueKey != null && o.getAttribute('data-bb-value-key') === valueKey;
+    o.setAttribute('aria-selected', selected ? 'true' : 'false');
+    o.setAttribute('data-state', selected ? 'checked' : 'unchecked');
+  });
+}
+
+// Writes the trigger label span JS owns (§1.3). When the label span is absent (a rich-template
+// SelectValue with no data-bb-select-value), the label stays C#-owned — JS leaves it alone.
+function updateSelectLabel(config, label, hasValue) {
+  const trigger = config.triggerId ? document.getElementById(config.triggerId) : null;
+  if (!trigger) {
+    return;
+  }
+  const labelEl = trigger.querySelector('[data-bb-select-value]');
+  if (!labelEl) {
+    return;
+  }
+  if (hasValue) {
+    labelEl.textContent = label ?? '';
+    labelEl.setAttribute('data-bb-placeholder-shown', 'false');
+  } else {
+    labelEl.textContent = labelEl.getAttribute('data-bb-placeholder') ?? '';
+    labelEl.setAttribute('data-bb-placeholder-shown', 'true');
+  }
+}
+
 let listenersInstalled = false;
 
 function installListeners() {
@@ -478,6 +559,30 @@ export function openPortalById(portalId) {
  */
 export function closePortalById(portalId, reason) {
   closePortal(portalId, reason ?? 'programmatic');
+}
+
+/**
+ * Programmatic value push from C# (§2.7 downward push): reconciles the JS-owned selection markers
+ * and trigger label to an authoritative value set outside JS (form reset, programmatic SetValue).
+ * Works whether the portal is open or closed — it reads config from the wrapper's blob, not the
+ * live open registry. Fire-and-forget; the C# echo-guard only calls this when the authoritative
+ * value diverges from what JS last reflected.
+ * @param {string} portalId - The portal to reconcile.
+ * @param {string|null} selectedKey - The value key (registration id) to mark selected, or null to clear.
+ * @param {string|null} label - The display text for the trigger label, or null when clearing.
+ */
+export function applyValueState(portalId, selectedKey, label) {
+  const wrapper = document.getElementById(portalId);
+  if (!wrapper) {
+    return;
+  }
+  const config = readConfig(wrapper);
+  if (!config) {
+    return;
+  }
+  const content = config.contentId ? document.getElementById(config.contentId) : wrapper;
+  markSelected(content, selectedKey ?? null);
+  updateSelectLabel(config, label ?? null, selectedKey != null);
 }
 
 // Install the delegated listeners on load (idempotent). Guarded for non-DOM contexts so the

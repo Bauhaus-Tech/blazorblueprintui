@@ -348,6 +348,7 @@
   - Offset : Int32
   - OnPlacementChanged : EventCallback<String>
   - OnReady : EventCallback
+  - OnValueNotified : EventCallback<String>
   - PortalId : String
   - RestoreFocusOnClose : Boolean
   - Side : PopoverSide
@@ -1143,6 +1144,7 @@
 
 ### ISelectDisplayContext (BlazorBlueprint.Primitives.Select)
   - DisplayText : String { get; }
+  - IsOpen : Boolean { get; }
 
 ### IDropdownManagerService (BlazorBlueprint.Primitives.Services)
   - IsOpen(String dropdownId) : Boolean

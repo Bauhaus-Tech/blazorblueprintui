@@ -54,6 +54,7 @@ Freezing an *attribute* is not enough: a C# `@if` that conditionally **renders t
 1. **`@if (visibility)` wrappers on filterable items → always-render, JS toggles `hidden`.** Applies to `BbMultiSelectItem.razor:5` and `BbCommandItem.razor:6`.
 2. **`@if (IsSelected)` structural checkmarks → always-render + CSS-hidden.** Same rule as the ownership table above.
 3. **Unkeyed item lists.** `BbSelect.razor`/`BbMultiSelect.razor` render items via `@foreach` without `@key`. holmyv2 never reorders/shrinks `Options` mid-session, so this plan does not require adding `@key` — but any consumer whose `Options` can reorder or shrink mid-session (a future filtered/sortable Select) requires `@key`. Flag any such usage during migration.
+4. **Frozen item text/label (P2).** `BbSelectItem` snapshots its display text at registration (`OnInitialized`) and renders it as both its own text and `data-bb-label` (the text JS writes into the trigger on selection). Same premise as the `@key` rule: a consumer whose item `Text`/`Value` **mutates after mount** would show stale text and a stale trigger label. holmyv2 loads `Options` once, so this is not a concern today — flag any consumer with mutable item text during migration.
 
 ## Primitives-only consumers
 
