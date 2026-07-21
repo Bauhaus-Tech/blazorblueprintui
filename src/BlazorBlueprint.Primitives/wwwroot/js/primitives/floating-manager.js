@@ -163,6 +163,24 @@ function buildBehaviors(config) {
     };
   }
 
+  if (b.menuKeyboard) {
+    behaviors.menuKeyboard = {
+      // DropdownMenu arrow-nav is pure JS (menu-keyboard.js moves focus; Enter/Space .click()
+      // the still-C# item). Only Escape needs a callback, and it becomes a JS close — no round
+      // trip. menubar next/prev are unused by the vertical DropdownMenu this wires.
+      dotNetRef: {
+        invokeMethodAsync: (method) => {
+          if (method === 'JsOnEscapeKey') {
+            closePortal(config.portalId, 'escape');
+          }
+          return Promise.resolve();
+        }
+      },
+      mode: 'vertical',
+      loop: config.menuLoop !== false
+    };
+  }
+
   if (b.focusSelector) {
     behaviors.focusSelector = b.focusSelector;
   }

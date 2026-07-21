@@ -28,12 +28,13 @@ test('parses a full valid config blob into a normalized object', () => {
   assert.equal(cfg.filter, 'none');
   assert.equal(cfg.closeOnSelect, true);
   assert.equal(cfg.restoreFocusOnSelect, true);
+  assert.equal(cfg.menuLoop, true);
   assert.deepEqual(cfg.positioning, {
     placement: 'bottom-start', offset: 6, strategy: 'fixed',
     matchReferenceWidth: true, flip: true, shift: true, padding: 8
   });
   assert.deepEqual(cfg.behaviors, {
-    clickOutside: true, selectKeyboard: true, escape: true, focusSelector: '[data-autofocus]'
+    clickOutside: true, selectKeyboard: true, menuKeyboard: false, escape: true, focusSelector: '[data-autofocus]'
   });
 });
 
@@ -72,8 +73,20 @@ test('applies defaults when optional sections are omitted', () => {
     matchReferenceWidth: false, flip: true, shift: true, padding: 8
   });
   assert.deepEqual(cfg.behaviors, {
-    clickOutside: false, selectKeyboard: false, escape: false, focusSelector: null
+    clickOutside: false, selectKeyboard: false, menuKeyboard: false, escape: false, focusSelector: null
   });
+  assert.equal(cfg.menuLoop, true);
+});
+
+test('menuKeyboard behavior + menuLoop parse for DropdownMenu', () => {
+  const cfg = parseFloatingConfig(JSON.stringify({
+    portalId: 'dropdown-portal-1', contentId: 'dropdown-1-content', kind: 'menu', trigger: 'toggle',
+    behaviors: { clickOutside: true, menuKeyboard: true }, menuLoop: false
+  }));
+  assert.equal(cfg.behaviors.menuKeyboard, true);
+  assert.equal(cfg.behaviors.clickOutside, true);
+  assert.equal(cfg.behaviors.selectKeyboard, false);
+  assert.equal(cfg.menuLoop, false);
 });
 
 test('normalizes filter to js only when explicitly requested', () => {

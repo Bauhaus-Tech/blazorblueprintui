@@ -53,6 +53,8 @@ export function parseFloatingConfig(json) {
     // Opt-out flags: anything other than an explicit `false` keeps the default `true`.
     closeOnSelect: raw.closeOnSelect !== false,
     restoreFocusOnSelect: raw.restoreFocusOnSelect !== false,
+    // Menu (DropdownMenu) arrow-key loop wrapping — opt-out, defaults true.
+    menuLoop: raw.menuLoop !== false,
     positioning: {
       placement: isNonEmptyString(positioning.placement) ? positioning.placement : 'bottom',
       offset: Number.isFinite(positioning.offset) ? positioning.offset : 4,
@@ -65,6 +67,7 @@ export function parseFloatingConfig(json) {
     behaviors: {
       clickOutside: behaviors.clickOutside === true,
       selectKeyboard: behaviors.selectKeyboard === true,
+      menuKeyboard: behaviors.menuKeyboard === true,
       escape: behaviors.escape === true,
       focusSelector: isNonEmptyString(behaviors.focusSelector) ? behaviors.focusSelector : null
     }
