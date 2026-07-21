@@ -206,6 +206,8 @@ public class BbFloatingPortalTests : TestContext
     public void NotifyOpenChangedRaisesIsOpenChangedAndEchoGuardSuppressesReBridge()
     {
         var openChanges = new List<bool>();
+        // The host syncs IsOpen from IsOpenChanged, exactly as a real owner does (Context.Close()).
+        // Without that sync the echo-guard branch (IsOpen == _jsOpenState) is never reached.
         var cut = RenderComponent<PortalTestHost>(p => p
             .Add(x => x.PortalId, "portal-notify")
             .Add(x => x.IsOpen, true)
@@ -222,9 +224,12 @@ public class BbFloatingPortalTests : TestContext
 
         cut.WaitForAssertion(() => Assert.Contains(false, openChanges), WaitTimeout);
 
-        // Echo-guard: the notify-driven IsOpen=false must NOT fire a closePortalById back to JS.
-        Assert.DoesNotContain(_manager.Invocations.Skip(invocationsAfterOpen),
-            i => i.Identifier == "closePortalById");
+        // Echo-guard proof: the notify already set _jsOpenState=false before IsOpenChanged flipped
+        // the host's IsOpen to false, so the resulting render must drive NEITHER a closePortalById
+        // (no echo back to JS) NOR a spurious openPortalById (no reopen loop, A2).
+        var afterNotify = _manager.Invocations.Skip(invocationsAfterOpen).ToList();
+        Assert.DoesNotContain(afterNotify, i => i.Identifier == "closePortalById");
+        Assert.DoesNotContain(afterNotify, i => i.Identifier == "openPortalById");
     }
 
     [Fact]
@@ -271,6 +276,19 @@ public class BbFloatingPortalTests : TestContext
         [Parameter] public FloatingConfig? Config { get; set; }
         [Parameter] public EventCallback<bool> OnOpenChanged { get; set; }
 
+        // Mirrors a real owner: IsOpen is driven both by the parameter (programmatic open/close)
+        // and by the portal's IsOpenChanged notify (JS-initiated close), so the echo-guard sees a
+        // convergent state instead of a permanently-stale IsOpen.
+        private bool _isOpen;
+
+        protected override void OnParametersSet() => _isOpen = IsOpen;
+
+        private void HandlePortalOpenChanged(bool open)
+        {
+            _isOpen = open;
+            OnOpenChanged.InvokeAsync(open);
+        }
+
         protected override void BuildRenderTree(RenderTreeBuilder builder)
         {
             builder.OpenComponent<BbOverlayPortalHost>(0);
@@ -278,8 +296,8 @@ public class BbFloatingPortalTests : TestContext
 
             builder.OpenComponent<BbFloatingPortal>(1);
             builder.AddComponentParameter(2, "PortalId", PortalId);
-            builder.AddComponentParameter(3, "IsOpen", IsOpen);
-            builder.AddComponentParameter(4, "IsOpenChanged", OnOpenChanged);
+            builder.AddComponentParameter(3, "IsOpen", _isOpen);
+            builder.AddComponentParameter(4, "IsOpenChanged", EventCallback.Factory.Create<bool>(this, HandlePortalOpenChanged));
             builder.AddComponentParameter(5, "Config", Config);
             builder.AddComponentParameter(6, "RestoreFocusOnClose", RestoreFocusOnClose);
             builder.AddComponentParameter(7, "TriggerId", TriggerId);

@@ -124,8 +124,10 @@ function readConfigById(portalId) {
 
 // ---------------------------------------------------------------------------
 // Behaviors: reuse floating-open's wiring, but every callback is a JS close (a plain
-// {invokeMethodAsync} shim), not a .NET round trip (§2.3). Menu-keyboard wiring is added when
-// DropdownMenu migrates (P6); this subphase wires only what Select + the P1c bridge need.
+// {invokeMethodAsync} shim), not a .NET round trip (§2.3). click-outside, select-keyboard and
+// menu-keyboard are wired here from the config blob (menu-keyboard landed in P1c so DropdownMenu
+// arrow-nav survives the portal freeze); only Escape/Tab become JS closes. Hover-*trigger*
+// listeners (Tooltip) remain deferred to P6.
 // ---------------------------------------------------------------------------
 
 function buildBehaviors(config) {

@@ -39,6 +39,14 @@ bUnit tests per migrated component assert:
 
 These tests are the contract's regression fence for every phase from P1 onward.
 
+## Bridge contract (every `BbFloatingPortal` consumer)
+
+`BbFloatingPortal` runs a bidirectional bridge (§2.4/§2.9). It fires `openPortalById`/`closePortalById` to JS **whenever its `IsOpen` parameter diverges from what JS last reflected** (`_jsOpenState`), and it raises `IsOpenChanged` when JS notifies an `openChanged`. This yields a hard requirement on consumers:
+
+> **Any consumer that wires `IsOpenChanged` MUST drive its `IsOpen` (its context/open state) to match the notified value.** A JS-initiated close notifies `openChanged=false` → `IsOpenChanged(false)`; if the consumer does *not* set its `IsOpen` to false in response, the next render leaves `IsOpen=true` while `_jsOpenState=false`, and the bridge **re-fires `openPortalById`** — a reopen loop.
+
+The portal sets `_jsOpenState` *before* raising `IsOpenChanged`, so a compliant consumer's resulting `IsOpen` change is absorbed by the echo-guard (no echo back to JS). Compliant consumers today: `BbSelectContent`/`BbPopoverContent`/`BbDropdownMenuContent` `OnPortalOpenChanged(open:false)` all call `Context.Close()`. Combobox/MultiSelect/DateRangePicker inherit this requirement when migrated (P3–P6). `BbFloatingPortalTests.NotifyOpenChangedRaisesIsOpenChangedAndEchoGuardSuppressesReBridge` is the regression fence: it asserts a close notify drives neither a `closePortalById` (no echo) nor a second `openPortalById` (no reopen loop).
+
 ## Structural-rendering rule (the recreation trap)
 
 Freezing an *attribute* is not enough: a C# `@if` that conditionally **renders the whole element** destroys and recreates the DOM node (and every JS-written attribute on it) each time the condition flips — worse than an attribute-clobber. Two patterns violate this and MUST be converted in their migration phase:
