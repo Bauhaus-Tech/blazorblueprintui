@@ -456,28 +456,79 @@ function handleOptionClick(option) {
     return false;
   }
   const config = openPortals.get(wrapper.id);
-  if (config.kind !== 'select') {
-    // Not JS-owned selection yet — let the event fall through to whatever else handles it.
-    return false;
+
+  if (config.kind === 'select') {
+    if (!optionIsDisabled(option)) {
+      selectOption(config, wrapper, option);
+    }
+    return true;
   }
-  // Consume the click for a Select option; ignore it when the option is disabled.
-  if (!optionIsDisabled(option)) {
-    selectOption(config, wrapper, option);
+
+  if (config.kind === 'combobox') {
+    // Only JS-owned (Options-mode) items carry a value key; compositional items have none, so let
+    // their click fall through to the C# @onclick that still owns compositional selection.
+    if (option.getAttribute('data-bb-value-key') == null) {
+      return false;
+    }
+    if (!optionIsDisabled(option)) {
+      selectComboboxOption(config, wrapper, option);
+    }
+    return true;
   }
-  return true;
+
+  // Not JS-owned selection — let the event fall through to whatever else handles it.
+  return false;
 }
 
 function selectOption(config, wrapper, option) {
   const content = config.contentId ? document.getElementById(config.contentId) : wrapper;
   const valueKey = option.getAttribute('data-bb-value-key');
   markSelected(content, valueKey);
-  updateSelectLabel(config, option.getAttribute('data-bb-label'), valueKey != null);
+  updateTriggerLabel(config, option.getAttribute('data-bb-label'), valueKey != null);
   // State-bearing notify: the item's value key (its registration id); C# resolves it to TValue.
   notify(config.portalId, 'valueChanged', valueKey);
   if (config.closeOnSelect) {
     // reason "select" applies the config-driven focus restore (restoreFocusOnSelect).
     closePortal(config.portalId, 'select');
   }
+}
+
+// Combobox selection (P3b) — a per-item toggle. Reads the JS-owned data-bb-selected marker (NOT
+// aria-selected, which on Command items is focus) to choose select-vs-clear: re-clicking the
+// selected item clears to the placeholder. JS owns the marker, the trigger label and the close; C#
+// mirrors the result via the valueChanged notify (the clicked item's key, or null to clear) and the
+// value-comparison echo-guard reconciles any divergence.
+function selectComboboxOption(config, wrapper, option) {
+  const content = config.contentId ? document.getElementById(config.contentId) : wrapper;
+  const wasSelected = option.getAttribute('data-bb-selected') === 'true';
+
+  if (wasSelected) {
+    markComboboxSelected(content, null);
+    updateTriggerLabel(config, null, false);
+    notify(config.portalId, 'valueChanged', null);
+  } else {
+    const valueKey = option.getAttribute('data-bb-value-key');
+    markComboboxSelected(content, valueKey);
+    updateTriggerLabel(config, option.getAttribute('data-bb-label'), true);
+    notify(config.portalId, 'valueChanged', valueKey);
+  }
+
+  if (config.closeOnSelect) {
+    closePortal(config.portalId, 'select');
+  }
+}
+
+// Writes the Combobox single-selection marker: exactly the option whose value key matches carries
+// data-bb-selected="true", everything else "false". A null key clears the selection. The checkmark
+// visibility is CSS keyed on this attribute (group-data-[bb-selected=true]).
+function markComboboxSelected(content, valueKey) {
+  if (!content) {
+    return;
+  }
+  content.querySelectorAll('[role="option"][data-bb-value-key]').forEach((o) => {
+    const selected = valueKey != null && o.getAttribute('data-bb-value-key') === valueKey;
+    o.setAttribute('data-bb-selected', selected ? 'true' : 'false');
+  });
 }
 
 // Writes the single-selection markers CSS/ARIA key on: exactly the option whose value key matches
@@ -493,14 +544,15 @@ function markSelected(content, valueKey) {
   });
 }
 
-// Writes the trigger label span JS owns (§1.3). When the label span is absent (a rich-template
-// SelectValue with no data-bb-select-value), the label stays C#-owned — JS leaves it alone.
-function updateSelectLabel(config, label, hasValue) {
+// Writes the trigger label span JS owns (§1.3) — the Select's data-bb-select-value or the
+// Combobox's data-bb-combobox-value. When the span is absent (a rich-template SelectValue), the
+// label stays C#-owned and JS leaves it alone.
+function updateTriggerLabel(config, label, hasValue) {
   const trigger = config.triggerId ? document.getElementById(config.triggerId) : null;
   if (!trigger) {
     return;
   }
-  const labelEl = trigger.querySelector('[data-bb-select-value]');
+  const labelEl = trigger.querySelector('[data-bb-select-value], [data-bb-combobox-value]');
   if (!labelEl) {
     return;
   }
@@ -589,8 +641,12 @@ export function applyValueState(portalId, selectedKey, label) {
     return;
   }
   const content = config.contentId ? document.getElementById(config.contentId) : wrapper;
-  markSelected(content, selectedKey ?? null);
-  updateSelectLabel(config, label ?? null, selectedKey != null);
+  if (config.kind === 'combobox') {
+    markComboboxSelected(content, selectedKey ?? null);
+  } else {
+    markSelected(content, selectedKey ?? null);
+  }
+  updateTriggerLabel(config, label ?? null, selectedKey != null);
 }
 
 // Install the delegated listeners on load (idempotent). Guarded for non-DOM contexts so the

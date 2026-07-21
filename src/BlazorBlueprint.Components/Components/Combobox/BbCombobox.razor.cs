@@ -47,9 +47,29 @@ namespace BlazorBlueprint.Components;
 /// &lt;/Combobox&gt;
 /// </code>
 /// </example>
-public partial class BbCombobox<TValue> : ComponentBase
+public partial class BbCombobox<TValue> : ComponentBase, IAsyncDisposable
 {
     [Inject] private IBbLocalizer Localizer { get; set; } = default!;
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+
+    private const string ManagerModulePath = "./_content/BlazorBlueprint.Primitives/js/primitives/floating-manager.js";
+
+    // ── P3b: JS-owned selection plumbing (Options mode) ────────────────────
+    // The portal id, surfaced by the shared PopoverContent, so the downward push can address the
+    // JS engine. Stable value keys (index-based) map back to options on a valueChanged notify.
+    private string? _portalId;
+    private readonly Dictionary<string, SelectOption<TValue>> _optionByKey = new(StringComparer.Ordinal);
+    // The Value captured at first render — the frozen source for the initial data-bb-selected marker
+    // (§298). JS owns the marker after mount; C# never re-renders it from live Value.
+    private bool _initialValueCaptured;
+    private TValue? _initialValue;
+    // Value-comparison echo-guard for the downward push (§2.7): what JS currently reflects. A notify
+    // sets it (JS already applied the change); any other divergence pushes down to JS exactly once.
+    private TValue? _lastReflectedValue;
+    private bool _applyingNotification;
+    private IJSObjectReference? _managerModule;
+
+    private string ItemKey(int index) => $"{Id}-opt-{index}";
 
     private FieldIdentifier _fieldIdentifier;
     private EditContext? _editContext;
@@ -315,6 +335,28 @@ public partial class BbCombobox<TValue> : ComponentBase
         // Filter out null options for safety (Options mode only)
         Options = Options?.Where(o => o != null);
 
+        // P3b: capture the frozen initial Value once (the source for data-bb-selected) and seed the
+        // echo-guard so the initial frozen markers need no downward push.
+        if (!_initialValueCaptured)
+        {
+            _initialValueCaptured = true;
+            _initialValue = Value;
+            _lastReflectedValue = Value;
+        }
+
+        // Rebuild the value-key registry from the same sequence the @foreach renders, so a
+        // valueChanged notify resolves its key back to the option (and the downward push finds it).
+        _optionByKey.Clear();
+        if (Options is not null)
+        {
+            var i = 0;
+            foreach (var option in Options)
+            {
+                _optionByKey[ItemKey(i)] = option;
+                i++;
+            }
+        }
+
         // When the consumer handles filtering externally via SearchQueryChanged,
         // bypass the Command's internal text filter to avoid double-filtering and race conditions.
         _filterFunction = SearchQueryChanged.HasDelegate ? PassthroughFilter : null;
@@ -431,11 +473,129 @@ public partial class BbCombobox<TValue> : ComponentBase
     }
 
     /// <summary>
+    /// JS→C# value bridge (P3b, §2.7): the floating engine raises this on a <c>valueChanged</c>
+    /// notify for Options-mode selection. JS has already updated the item markers, the trigger label
+    /// and closed the panel; C# mirrors the authoritative result (the clicked item's key, or
+    /// <c>null</c> to clear). The echo-guard is primed so the resulting re-render pushes nothing back.
+    /// </summary>
+    private async Task HandleValueNotified(string? key)
+    {
+        _applyingNotification = true;
+        try
+        {
+            TValue? newValue;
+            if (key != null && _optionByKey.TryGetValue(key, out var option))
+            {
+                newValue = option.Value;
+                _selectedDisplayTextCache = option.Text;
+            }
+            else
+            {
+                newValue = default;
+                _selectedDisplayTextCache = null;
+            }
+
+            Value = newValue;
+            await ValueChanged.InvokeAsync(newValue);
+
+            if (_editContext != null && ValueExpression != null && _fieldIdentifier.FieldName != null)
+            {
+                _editContext.NotifyFieldChanged(_fieldIdentifier);
+            }
+
+            // JS already closed the panel on select; keep C# open-state in sync.
+            _isOpen = false;
+        }
+        finally
+        {
+            _lastReflectedValue = Value;
+            _applyingNotification = false;
+        }
+    }
+
+    /// <summary>
+    /// Downward push (P3b, §2.7): when Value diverges from what JS reflects — an external change
+    /// (form reset, programmatic set), never a JS notify — reconcile the JS-owned markers and label
+    /// with one fire-and-forget <c>applyValueState</c>. A no-op when they already agree.
+    /// </summary>
+    private async Task MaybePushValueStateAsync()
+    {
+        if (_applyingNotification || _portalId == null || Options is null)
+        {
+            return;
+        }
+        if (EqualityComparer<TValue?>.Default.Equals(Value, _lastReflectedValue))
+        {
+            return;
+        }
+
+        string? key = null;
+        string? label = null;
+        if (Value is not null)
+        {
+            foreach (var kv in _optionByKey)
+            {
+                if (EqualityComparer<TValue>.Default.Equals(kv.Value.Value, Value))
+                {
+                    key = kv.Key;
+                    label = kv.Value.Text;
+                    break;
+                }
+            }
+
+            if (key == null)
+            {
+                // Value has no matching option in the current set (e.g. filtered out) — leave JS as
+                // is; the cached display text still drives SelectedDisplayText on the C# side.
+                _lastReflectedValue = Value;
+                return;
+            }
+        }
+
+        _lastReflectedValue = Value;
+        try
+        {
+            _managerModule ??= await JS.InvokeAsync<IJSObjectReference>("import", ManagerModulePath);
+            await _managerModule.InvokeVoidAsync("applyValueState", _portalId, key, label);
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException or ObjectDisposedException)
+        {
+            // Circuit disconnect / module-load failure: JS self-heals on the next interaction.
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        await MaybePushValueStateAsync();
+    }
+
+    /// <summary>
     /// Checks if an option is currently selected.
     /// </summary>
     /// <param name="option">The option to check.</param>
     /// <returns>True if the option is selected; otherwise, false.</returns>
     private bool IsSelected(SelectOption<TValue> option) => EqualityComparer<TValue>.Default.Equals(Value, option.Value);
+
+    /// <summary>
+    /// Disposes the imported floating-manager module reference used by the downward push.
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (_managerModule != null)
+        {
+            try
+            {
+                await _managerModule.DisposeAsync();
+            }
+            catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException or ObjectDisposedException)
+            {
+                // Expected during circuit disconnect.
+            }
+            _managerModule = null;
+        }
+
+        GC.SuppressFinalize(this);
+    }
 
     /// <summary>
     /// Gets the CSS class for the combobox container.

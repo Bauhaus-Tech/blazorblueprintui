@@ -569,6 +569,7 @@
   - CloseOnSelect : Boolean
   - Disabled : Boolean
   - FilterFunction : Func<CommandItemMetadata, String, Boolean>
+  - JsSelection : Boolean
   - OnValueChange : EventCallback<String>
   - SearchQuery : String
   - SearchQueryChanged : EventCallback<String>
@@ -2686,12 +2687,15 @@
   - Class : String
   - CloseOnClickOutside : Boolean
   - CloseOnEscape : Boolean
+  - FloatingKind : String
   - ForceMount : Boolean
   - MatchTriggerWidth : Boolean
   - Offset : Int32
   - OnClickOutside : EventCallback
   - OnContentReady : EventCallback
   - OnEscapeKeyDown : EventCallback<KeyboardEventArgs>
+  - OnPortalIdReady : EventCallback<String>
+  - OnValueNotified : EventCallback<String>
   - Side : PopoverSide
   - Strategy : PositioningStrategy
   - ZIndex : Int32

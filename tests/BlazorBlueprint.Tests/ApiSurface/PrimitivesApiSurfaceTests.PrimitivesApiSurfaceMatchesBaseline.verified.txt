@@ -474,12 +474,15 @@
   - ChildContent : RenderFragment
   - CloseOnClickOutside : Boolean
   - CloseOnEscape : Boolean
+  - FloatingKind : String
   - ForceMount : Boolean
   - MatchTriggerWidth : Boolean
   - Offset : Int32
   - OnClickOutside : EventCallback
   - OnContentReady : EventCallback
   - OnEscapeKeyDown : EventCallback<KeyboardEventArgs>
+  - OnPortalIdReady : EventCallback<String>
+  - OnValueNotified : EventCallback<String>
   - Role : String
   - Side : PopoverSide
   - Strategy : PositioningStrategy

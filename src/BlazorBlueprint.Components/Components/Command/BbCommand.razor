@@ -81,6 +81,14 @@
     public bool CloseOnSelect { get; set; } = true;
 
     /// <summary>
+    /// Whether item selection is JS-owned (PLAN-JS-0-RTT.md P3b). Opt-in for a host — BbCombobox in
+    /// Options mode — whose floating engine owns selection markers/label/notify at zero round trips.
+    /// Bare Command and Dialog leave this false (C#-owned selection).
+    /// </summary>
+    [Parameter]
+    public bool JsSelection { get; set; }
+
+    /// <summary>
     /// Gets or sets additional attributes to apply to the component.
     /// </summary>
     [Parameter(CaptureUnmatchedValues = true)]
@@ -100,6 +108,7 @@
         _context.FilterFunction = FilterFunction;
         _context.CloseOnSelect = CloseOnSelect;
         _context.Disabled = Disabled;
+        _context.JsSelection = JsSelection;
         UpdateJsFiltering();
         _context.OnStateChanged += HandleContextStateChanged;
     }
@@ -110,6 +119,7 @@
         _context.FilterFunction = FilterFunction;
         _context.CloseOnSelect = CloseOnSelect;
         _context.Disabled = Disabled;
+        _context.JsSelection = JsSelection;
         UpdateJsFiltering();
 
         // Sync search query from parameter

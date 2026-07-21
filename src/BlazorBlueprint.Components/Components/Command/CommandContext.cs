@@ -166,6 +166,15 @@ public class CommandContext
     public bool JsFiltering { get; set; }
 
     /// <summary>
+    /// Whether item selection is JS-owned (PLAN-JS-0-RTT.md P3b). Set by a host (BbCombobox in
+    /// Options mode) that lets the floating engine own selection markers, the trigger label and the
+    /// value notify with zero round trips. When true, items carrying a value key drop their C#
+    /// <c>@onclick</c> and freeze (JS owns the DOM). Bare Command, Dialog and compositional Combobox
+    /// keep C#-owned selection (false).
+    /// </summary>
+    public bool JsSelection { get; set; }
+
+    /// <summary>
     /// Whether any virtualized/lazy group has registered. Their content is not expressed as
     /// filterable <c>data-bb-search</c> items, so JS filtering cannot own it — a command that
     /// contains one falls back to the C# path (see <see cref="RegisterVirtualizedGroup"/>).

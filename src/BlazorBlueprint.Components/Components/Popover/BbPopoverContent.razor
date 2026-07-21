@@ -14,6 +14,9 @@
                                                    OnEscapeKeyDown="@OnEscapeKeyDown"
                                                    OnClickOutside="@OnClickOutside"
                                                    OnContentReady="@OnContentReady"
+                                                   FloatingKind="@FloatingKind"
+                                                   OnValueNotified="@OnValueNotified"
+                                                   OnPortalIdReady="@OnPortalIdReady"
                                                    class="@CssClass"
                                                    @attributes="AdditionalAttributes">
     @ChildContent
@@ -31,6 +34,26 @@
 
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>
+    /// The floating <c>kind</c> for the config blob (P3b). Defaults to <c>"popover"</c>; a host such
+    /// as Combobox opts <c>"combobox"</c> for JS-owned selection. Additive — generic Popover unchanged.
+    /// </summary>
+    [Parameter]
+    public string FloatingKind { get; set; } = "popover";
+
+    /// <summary>
+    /// Raised on a JS <c>valueChanged</c> notify so a host (Combobox) can mirror the JS-owned
+    /// selection. No-op for the generic Popover.
+    /// </summary>
+    [Parameter]
+    public EventCallback<string?> OnValueNotified { get; set; }
+
+    /// <summary>
+    /// Raised once with the portal id so a host can address the JS engine for the downward push.
+    /// </summary>
+    [Parameter]
+    public EventCallback<string> OnPortalIdReady { get; set; }
 
     [Parameter]
     public bool CloseOnEscape { get; set; } = true;

@@ -15,6 +15,7 @@
 
 <BbFloatingPortal IsOpen="@(Context.IsOpen && Context.State.TriggerElement.HasValue)"
                 IsOpenChanged="@OnPortalOpenChanged"
+                OnValueNotified="@OnValueNotified"
                 Config="@_floatingConfig"
                 RestoreFocusOnClose="@Context.State.RestoreFocusOnClose"
                 TriggerId="@Context.TriggerId"
@@ -51,6 +52,30 @@
     /// </summary>
     [Parameter(CaptureUnmatchedValues = true)]
     public Dictionary<string, object>? AdditionalAttributes { get; set; }
+
+    /// <summary>
+    /// The floating <c>kind</c> serialized into the config blob (PLAN-JS-0-RTT.md §2.1). Defaults to
+    /// <c>"popover"</c>; a host built on the shared Popover (e.g. Combobox) opts a specialized kind
+    /// (<c>"combobox"</c>) so the JS engine owns that kind's selection semantics. Additive — the
+    /// generic Popover path is unchanged.
+    /// </summary>
+    [Parameter]
+    public string FloatingKind { get; set; } = "popover";
+
+    /// <summary>
+    /// Forwarded to <see cref="BbFloatingPortal.OnValueNotified"/>: raised on a JS <c>valueChanged</c>
+    /// notify so a host (Combobox) can mirror the JS-owned selection into its value. No-op for the
+    /// generic Popover, which never notifies a value.
+    /// </summary>
+    [Parameter]
+    public EventCallback<string?> OnValueNotified { get; set; }
+
+    /// <summary>
+    /// Raised once the portal id is assigned (on init) so a host can address the JS engine for the
+    /// downward value push (§2.7) without reaching through the portal's internal ref.
+    /// </summary>
+    [Parameter]
+    public EventCallback<string> OnPortalIdReady { get; set; }
 
     /// <summary>
     /// Whether pressing Escape should close the popover.
@@ -156,7 +181,7 @@
         // flows focus-restore through the bridge, so it is not a JS-wired escape behavior.
         _floatingConfig = new FloatingConfig
         {
-            Kind = "popover",
+            Kind = FloatingKind,
             Trigger = "open-only",
             ClickOutside = CloseOnClickOutside,
         };
@@ -172,6 +197,12 @@
         }
 
         _portalId = $"popover-portal-{Context.ContentId}";
+
+        // Surface the portal id so a host (Combobox) can address the JS engine for the downward push.
+        if (OnPortalIdReady.HasDelegate)
+        {
+            _ = OnPortalIdReady.InvokeAsync(_portalId);
+        }
 
         // Component-scoped, not open-scoped: BehaviorsProvider serializes this ref on every
         // open, so it is created once and disposed only in DisposeAsync — never on close
