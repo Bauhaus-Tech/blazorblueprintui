@@ -111,6 +111,15 @@ public class SelectContext<TValue> : PrimitiveContextWithEvents<SelectState<TVal
     public string ContentId => GetScopedId("content");
 
     /// <summary>
+    /// Gets the DOM id of the JS-owned floating portal wrapper for this select (PLAN-JS-0-RTT.md
+    /// P1d). Shared by <c>BbSelectContent</c> (which renders the wrapper) and <c>BbSelectTrigger</c>
+    /// (whose <c>data-bb-trigger</c> points at it) so the delegated floating engine resolves the
+    /// same portal from either element. Both derive it from <see cref="ContentId"/>, so they always
+    /// agree.
+    /// </summary>
+    internal string PortalId => $"select-portal-{ContentId}";
+
+    /// <summary>
     /// Gets the ID for the select value display.
     /// </summary>
     public string ValueId => GetScopedId("value");

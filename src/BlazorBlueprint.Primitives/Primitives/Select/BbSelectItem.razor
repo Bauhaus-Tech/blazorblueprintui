@@ -2,18 +2,22 @@
 @namespace BlazorBlueprint.Primitives.Select
 @implements IDisposable
 
-@* SelectItem primitive - headless selectable option *@
+@*
+    SelectItem primitive - headless selectable option.
+    The focus highlight (data-focused) is JS-owned (PLAN-JS-0-RTT.md P1d): the delegated engine
+    writes it on hover (mouseover) and keyboard navigation, so it is NOT rendered here — a C# value
+    would clobber the live one on re-render. Selection (aria-selected / data-state) and click stay
+    C# until P2.
+*@
 @if (_context != null)
 {
     <div id="@ItemId"
          role="option"
          aria-selected="@IsSelected.ToString().ToLower()"
          data-state="@(IsSelected ? "checked" : "unchecked")"
-         data-focused="@(IsFocused ? "true" : null)"
          data-disabled="@(Disabled ? "true" : null)"
          @onclick="HandleClick"
          @onclick:stopPropagation="true"
-         @onmouseenter="HandleMouseEnter"
          @attributes="MergedAttributes">
         @if (ChildContent is not null)
         {
@@ -33,7 +37,6 @@
     private string _itemId = "";
 
     // ShouldRender tracking fields
-    private bool lastIsFocused;
     private bool lastIsSelected;
     private bool lastDisabled;
 
@@ -115,8 +118,6 @@
         }
     }
 
-    private int CurrentIndex => _context != null ? _context.GetItemIndex(_itemId) : -1;
-
     private string ItemId => _context != null ? $"{_context.ContentId}-item-{_itemId}" : "";
 
     private bool IsSelected
@@ -132,18 +133,13 @@
         }
     }
 
-    private bool IsFocused => _context != null && _context.FocusedIndex == CurrentIndex;
-
     protected override bool ShouldRender()
     {
-        var currentIsFocused = IsFocused;
         var currentIsSelected = IsSelected;
 
-        if (currentIsFocused != lastIsFocused ||
-            currentIsSelected != lastIsSelected ||
+        if (currentIsSelected != lastIsSelected ||
             Disabled != lastDisabled)
         {
-            lastIsFocused = currentIsFocused;
             lastIsSelected = currentIsSelected;
             lastDisabled = Disabled;
             return true;
@@ -159,11 +155,10 @@
         // Get display text - either from Text parameter or fallback to Value string
         var displayText = Text ?? Value?.ToString();
 
-        // Register this item with the context for keyboard navigation
+        // Register this item with the context so the trigger can resolve display text by value.
         _itemId = _context.RegisterItem(Value, Disabled, displayText);
 
         // Initialize ShouldRender tracking to match initial state
-        lastIsFocused = IsFocused;
         lastIsSelected = IsSelected;
         lastDisabled = Disabled;
 
@@ -184,17 +179,6 @@
         var displayText = Text ?? Value?.ToString();
 
         _context.SelectValue(Value, displayText);
-    }
-
-    private void HandleMouseEnter()
-    {
-        if (_context == null) return;
-
-        // Update focused index on mouse hover for better UX
-        if (!Disabled && !_context.Disabled)
-        {
-            _context.SetFocusedIndex(CurrentIndex);
-        }
     }
 
     public void Dispose()

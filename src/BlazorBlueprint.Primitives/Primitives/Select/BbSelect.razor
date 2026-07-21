@@ -2,7 +2,6 @@
 @namespace BlazorBlueprint.Primitives.Select
 @attribute [CascadingTypeParameter(nameof(TValue))]
 @implements IDisposable
-@inject BlazorBlueprint.Primitives.Services.DropdownManagerService? DropdownManager
 
 @* Select root component - headless, unstyled behavior only *@
 <CascadingValue Value="@_context" IsFixed="false">
@@ -188,26 +187,9 @@
 
     private void HandleContextStateChanged()
     {
-        // Register/unregister with dropdown manager when open state changes
-        if (DropdownManager != null)
-        {
-            if (_context.IsOpen)
-            {
-                // Register this dropdown as open; if another is open, it will be closed
-                DropdownManager.RegisterOpen(_context.ContentId, () =>
-                {
-                    _context.Close();
-                    InvokeAsync(StateHasChanged); // Ensure UI thread synchronization
-                });
-            }
-            else
-            {
-                // Unregister when closed naturally
-                DropdownManager.Unregister(_context.ContentId);
-            }
-        }
-
-        // When context state changes (e.g., from SelectTrigger or click outside),
+        // Single-open arbitration is JS-owned now (the config blob's singleOpenGroup="select";
+        // PLAN-JS-0-RTT.md P1d) — no DropdownManager registration here.
+        // When context state changes (e.g., from the JS open notify or click outside),
         // notify parent if Open is being controlled
         if (OpenChanged.HasDelegate)
         {
@@ -254,11 +236,5 @@
     public void Dispose()
     {
         _context.OnStateChanged -= HandleContextStateChanged;
-
-        // Unregister from dropdown manager on dispose
-        if (DropdownManager != null && _context?.IsOpen == true)
-        {
-            DropdownManager.Unregister(_context.ContentId);
-        }
     }
 }

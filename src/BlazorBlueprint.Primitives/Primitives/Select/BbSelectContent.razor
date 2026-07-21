@@ -1,17 +1,16 @@
 @typeparam TValue
 @namespace BlazorBlueprint.Primitives.Select
-@using System.ComponentModel
 @using BlazorBlueprint.Primitives.Floating
 @using BlazorBlueprint.Primitives.Services
-@using Microsoft.JSInterop
 @implements IAsyncDisposable
 
 @*
     SelectContent primitive - headless dropdown container.
     Uses FloatingPortal (frozen, JS-owned) for portal/positioning infrastructure.
-    Select-specific behavior (keyboard navigation, initial-option focus, click-outside) is
-    declared in the config blob and wired JS-side; open/close is driven through the bridge
-    while the trigger/selection stay C# until P1d/P2.
+    Select-specific behavior (keyboard navigation, initial-option focus, click-outside, hover
+    highlight) is declared in the config blob and wired JS-side (PLAN-JS-0-RTT.md P1d). The trigger
+    is JS-owned too (data-bb-trigger), so open/close is 0 round trips; JS notifies open-state changes
+    which this component mirrors into SelectContext via the bridge. Item selection stays C# until P2.
 *@
 
 @if (_context != null)
@@ -21,32 +20,22 @@
                     Config="@_floatingConfig"
                     RestoreFocusOnClose="@(_context.State.RestoreFocusOnClose)"
                     TriggerId="@_context.TriggerId"
-                    AnchorElement="@_context.State.TriggerElement"
                     PortalId="@_portalId"
                     ContentId="@_context.ContentId"
-                    BehaviorsProvider="@BuildBehaviors"
                     Side="@Side"
                     Align="@Align"
                     Offset="@Offset"
                     MatchAnchorWidth="@MatchTriggerWidth"
                     Strategy="PositioningStrategy.Fixed"
-                    ZIndex="9999"
-                    ForceMount="true"
-                    OnReady="@HandleFloatingReady"
-                    OnPlacementChanged="@HandlePlacementChanged">
+                    ZIndex="9999">
         @RenderSelectListbox()
     </BbFloatingPortal>
 }
 
 @code {
-    private string _actualPlacement = "bottom";
-
     [CascadingParameter]
     private SelectContext<TValue>? _context { get; set; }
 
-    private DotNetObjectReference<BbSelectContent<TValue>>? _dotNetRef;
-    private bool _wasOpen = false;
-    private bool _disposed = false;
     private string _portalId = "";
     private FloatingConfig _floatingConfig = new();
 
@@ -114,11 +103,7 @@
                 "Ensure SelectContent is a child of a Select component.");
         }
 
-        _portalId = $"select-portal-{_context.ContentId}";
-
-        // Component-scoped, not open-scoped: behaviors serialize this ref on every open,
-        // so it is created once here and disposed only in DisposeAsync — never on close
-        _dotNetRef = DotNetObjectReference.Create(this);
+        _portalId = _context.PortalId;
 
         // Subscribe to context state changes for cleanup
         _context.OnStateChanged += HandleContextStateChanged;
@@ -132,69 +117,30 @@
         builder.AddAttribute(2, "IsFixed", true);
         builder.AddAttribute(3, "ChildContent", (RenderFragment)(contentBuilder =>
         {
+            // Frozen listbox (P1d): data-state, data-side and the active-descendant/focus highlight
+            // are JS-owned after mount (§1.3) — data-state renders as its constant closed baseline
+            // so C# re-renders never clobber it; data-side is not rendered by C# at all (JS writes it
+            // on open).
             contentBuilder.OpenElement(0, "div");
             contentBuilder.AddAttribute(1, "id", _context!.ContentId);
             contentBuilder.AddAttribute(2, "role", "listbox");
             contentBuilder.AddAttribute(3, "aria-labelledby", _context.TriggerId);
-            contentBuilder.AddAttribute(4, "aria-activedescendant", GetActiveDescendantId());
-            contentBuilder.AddAttribute(5, "data-select-content", "true");
-            contentBuilder.AddAttribute(6, "tabindex", "-1");
-            contentBuilder.AddAttribute(7, "data-state", _context.IsOpen ? "open" : "closed");
-            contentBuilder.AddAttribute(8, "data-side", _actualPlacement);
-            contentBuilder.AddMultipleAttributes(9, AdditionalAttributes);
-            contentBuilder.AddContent(10, ChildContent);
+            contentBuilder.AddAttribute(4, "data-select-content", "true");
+            contentBuilder.AddAttribute(5, "tabindex", "-1");
+            contentBuilder.AddAttribute(6, "data-state", "closed");
+            contentBuilder.AddMultipleAttributes(7, AdditionalAttributes);
+            contentBuilder.AddContent(8, ChildContent);
             contentBuilder.CloseElement();
         }));
         builder.CloseComponent();
     };
 
-    private void HandlePlacementChanged(string placement)
-    {
-        // EventCallback already triggers a re-render — no explicit StateHasChanged needed
-        _actualPlacement = string.IsNullOrEmpty(placement) ? "bottom" : placement.Split('-')[0];
-    }
-
     /// <summary>
-    /// Declares the behaviors FloatingPortal wires JS-side inside the single batched open.
-    /// Invoked at open time so per-open data (the currently selected value) is fresh.
-    /// </summary>
-    private FloatingBehaviors? BuildBehaviors()
-    {
-        if (_context == null || _dotNetRef == null)
-        {
-            return null;
-        }
-
-        return new FloatingBehaviors
-        {
-            ClickOutside = new FloatingClickOutsideBehavior
-            {
-                DotNetRef = _dotNetRef,
-                MethodName = "JsOnClickOutside",
-                ExcludeElementId = _context.TriggerId
-            },
-            SelectKeyboard = new FloatingSelectKeyboardBehavior
-            {
-                DotNetRef = _dotNetRef,
-                SelectedValue = _context.State.Value?.ToString()
-            }
-        };
-    }
-
-    private void HandleFloatingReady()
-    {
-        if (_context == null) return;
-
-        // JS already scrolled the selected option into view and wired keyboard/click-outside
-        // during the batched open — only Blazor-side state work remains here.
-        _context.FocusSelectedOrFirst();
-        _wasOpen = true;
-    }
-
-    /// <summary>
-    /// JS→C# bridge: the frozen portal raises this on every JS open-state change. On open, set the
-    /// C# visual focus (replaces the deleted OnReady path); on close, sync the context. Focus
-    /// restore is JS-owned now (the bridge close reason / JS select-keyboard), so no C# restore.
+    /// JS→C# bridge (§2.7): the frozen portal raises this on every JS open-state change so the
+    /// context mirrors what JS reflects. Because the trigger is JS-owned (P1d), an open originates
+    /// JS-side — mirror it into <see cref="SelectContext{TValue}.Open"/> so the portal's
+    /// <c>IsOpen</c> parameter matches JS and the bridge echo-guard suppresses a redundant
+    /// <c>openPortalById</c>. Focus, highlight and focus-restore are all JS-owned now.
     /// </summary>
     private void OnPortalOpenChanged(bool open)
     {
@@ -204,7 +150,10 @@
         }
         if (open)
         {
-            _context.FocusSelectedOrFirst();
+            if (!_context.IsOpen)
+            {
+                _context.Open();
+            }
         }
         else if (_context.IsOpen)
         {
@@ -218,11 +167,6 @@
     {
         try
         {
-            // JS owns close visibility + focus-restore now; C# only clears its open flag and re-renders.
-            if (_context?.IsOpen == false && _wasOpen)
-            {
-                _wasOpen = false;
-            }
             await InvokeAsync(StateHasChanged);
         }
         catch (Exception ex) when (ex is ObjectDisposedException or TaskCanceledException)
@@ -231,65 +175,15 @@
         }
     }
 
-    private string? GetActiveDescendantId()
-    {
-        if (_context != null)
-        {
-            var focusedId = _context.GetFocusedItemId();
-            if (focusedId != null)
-            {
-                return $"{_context.ContentId}-item-{focusedId}";
-            }
-        }
-        return null;
-    }
-
-    /// <summary>
-    /// Called from JavaScript when clicking outside the select.
-    /// </summary>
-    [JSInvokable]
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    public void JsOnClickOutside()
-    {
-        if (_disposed) { return; }
-        _context?.Close();
-    }
-
-    /// <summary>
-    /// Called from JavaScript when the Escape key is pressed.
-    /// </summary>
-    [JSInvokable]
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    public void JsOnEscapeKey()
-    {
-        if (_disposed) { return; }
-        // Escape is an intentional dismiss — return focus to the trigger.
-        _context?.Close(restoreFocus: true);
-    }
-
-    /// <summary>
-    /// Called from JavaScript when the Tab key is pressed.
-    /// </summary>
-    [JSInvokable]
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    public void JsOnTabKey()
-    {
-        if (_disposed) { return; }
-        _context?.Close();
-    }
-
     public ValueTask DisposeAsync()
     {
-        _disposed = true;
-
         if (_context != null)
         {
             _context.OnStateChanged -= HandleContextStateChanged;
         }
 
-        // JS-side listeners are torn down by FloatingPortal's close/dispose path;
-        // the only component-owned resource is the DotNetObjectReference.
-        _dotNetRef?.Dispose();
+        // JS-side listeners are torn down by FloatingPortal's close/dispose path; this component
+        // owns no interop resources of its own now.
         return ValueTask.CompletedTask;
     }
 }

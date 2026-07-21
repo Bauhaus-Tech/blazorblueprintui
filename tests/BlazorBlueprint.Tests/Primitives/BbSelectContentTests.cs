@@ -124,6 +124,23 @@ public class BbSelectContentTests : TestContext
     }
 
     [Fact]
+    public void JsOpenNotifySyncsContextOpenWithoutReBridging()
+    {
+        var (cut, context) = RenderSelect();
+        var portalId = $"select-portal-{context.ContentId}";
+
+        // P1d: the JS-owned trigger opens the portal locally and notifies. C# must mirror the open
+        // into the context (so the portal's IsOpen matches what JS reflects) WITHOUT firing a
+        // redundant openPortalById — the echo-guard preventing a reopen loop. This is the core new
+        // path in P1d; the close direction is covered by JsCloseNotifySyncsContextClosed.
+        cut.InvokeAsync(() => _notifications.FireNotify(portalId, "openChanged", "true"));
+
+        cut.WaitForAssertion(() => Assert.True(context.IsOpen), WaitTimeout);
+        Assert.DoesNotContain(_manager.Invocations,
+            i => i.Identifier == "openPortalById" && (string)i.Arguments[0]! == portalId);
+    }
+
+    [Fact]
     public void JsCloseNotifySyncsContextClosed()
     {
         var (cut, context) = RenderSelect();
