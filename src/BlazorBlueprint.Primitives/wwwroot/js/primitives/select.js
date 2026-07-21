@@ -17,14 +17,17 @@ function getOptionsInDomOrder(container) {
 }
 
 /**
- * Gets enabled (not disabled) options in DOM order.
+ * Gets enabled (not disabled) options in DOM order. Hidden options (the `hidden` attribute a
+ * filtered-out Command item carries) are excluded so keyboard navigation skips them — Select
+ * options are never hidden, so this is a no-op there and shared by the Command navigator (P3).
  * @param {HTMLElement} container - The select content container element
- * @returns {HTMLElement[]} Array of enabled option elements in DOM order
+ * @returns {HTMLElement[]} Array of enabled, visible option elements in DOM order
  */
 export function getEnabledOptions(container) {
     return getOptionsInDomOrder(container).filter(item =>
         item.getAttribute('data-disabled') !== 'true' &&
-        item.getAttribute('aria-disabled') !== 'true'
+        item.getAttribute('aria-disabled') !== 'true' &&
+        !item.hasAttribute('hidden')
     );
 }
 

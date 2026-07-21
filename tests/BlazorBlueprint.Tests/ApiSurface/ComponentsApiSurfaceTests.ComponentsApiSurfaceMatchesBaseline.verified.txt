@@ -606,6 +606,7 @@
   - Context : CommandContext [CascadingParameter]
 
 ### BbCommandItem (BlazorBlueprint.Components)
+  - AdditionalAttributes : IReadOnlyDictionary<String, Object> [CaptureUnmatchedValues]
   - ChildContent : RenderFragment
   - Class : String
   - Disabled : Boolean

@@ -156,6 +156,23 @@ public class CommandContext
     }
 
     /// <summary>
+    /// Whether filtering and keyboard navigation are JS-owned (PLAN-JS-0-RTT.md P3). True when the
+    /// command uses the default contains-match filter (no custom <see cref="FilterFunction"/> and no
+    /// consumer-owned search), so the browser can filter the rendered items with zero round trips.
+    /// False for external/custom filtering, where the C# path stays authoritative. Read by the
+    /// input (drops @oninput/@onkeydown), items (always-render, JS owns visibility/focus) and the
+    /// empty/group markers so all of them agree on who owns the DOM.
+    /// </summary>
+    public bool JsFiltering { get; set; }
+
+    /// <summary>
+    /// Whether any virtualized/lazy group has registered. Their content is not expressed as
+    /// filterable <c>data-bb-search</c> items, so JS filtering cannot own it — a command that
+    /// contains one falls back to the C# path (see <see cref="RegisterVirtualizedGroup"/>).
+    /// </summary>
+    public bool HasVirtualizedGroups { get; private set; }
+
+    /// <summary>
     /// Gets the currently focused item index within filtered items.
     /// </summary>
     public int FocusedIndex => _focusedIndex;
@@ -190,6 +207,14 @@ public class CommandContext
         if (!_virtualizedGroups.Contains(handler))
         {
             _virtualizedGroups.Add(handler);
+
+            // JS filtering cannot own lazy/virtualized content — force the C# path. Registration
+            // happens after BbCommand's first render, so notify to re-render and flip the mode.
+            if (!HasVirtualizedGroups)
+            {
+                HasVirtualizedGroups = true;
+                NotifyStateChanged();
+            }
         }
     }
 

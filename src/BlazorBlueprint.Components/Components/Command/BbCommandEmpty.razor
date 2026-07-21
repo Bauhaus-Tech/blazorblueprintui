@@ -1,7 +1,15 @@
 @namespace BlazorBlueprint.Components
 @implements IDisposable
 
-@if (!_hasVisibleItems)
+@if (JsMode)
+{
+    @* JS-owned filtering (P3): always rendered with a `hidden` baseline (items exist on open);
+       command-filter.js reveals it when nothing matches the query. *@
+    <div class="@CssClass" data-bb-empty hidden>
+        @ChildContent
+    </div>
+}
+else if (!_hasVisibleItems)
 {
     <div class="@CssClass">
         @ChildContent
@@ -27,6 +35,12 @@
     private bool _hasVisibleItems = true;
 
     /// <summary>
+    /// Whether filtering is JS-owned (P3). In JS mode the empty-state visibility is JS-owned, so C#
+    /// neither subscribes nor recomputes it.
+    /// </summary>
+    private bool JsMode => Context?.JsFiltering == true;
+
+    /// <summary>
     /// Gets the computed CSS classes for the empty state container.
     /// </summary>
     private string CssClass => ClassNames.cn(
@@ -45,6 +59,14 @@
 
     private void HandleContextStateChanged()
     {
+        // JS owns the empty-state visibility in JS mode — a C# re-render would re-stamp the frozen
+        // `hidden` baseline and clobber what command-filter.js wrote. Stay authoritative only when
+        // external filtering is active (or after a fallback flip, e.g. a virtualized group).
+        if (JsMode)
+        {
+            return;
+        }
+
         UpdateVisibility();
         StateHasChanged();
     }

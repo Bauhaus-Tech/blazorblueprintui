@@ -19,6 +19,9 @@ import { parseFloatingConfig } from './floating-config.js';
 import { SingleOpenGroups } from './single-open.js';
 import { NotifyDispatcher } from './notify-dispatcher.js';
 import { getEnabledOptions, setFocusedOption } from './select.js';
+// Command filtering + keyboard nav is portal-independent (P3); importing it here installs its
+// delegated listeners alongside the engine's, loaded once with this module.
+import './command-filter.js';
 
 // portalId -> parsed config, for every portal the engine currently holds open.
 const openPortals = new Map();
@@ -416,6 +419,11 @@ function onDocumentMouseover(e) {
   }
   const option = target.closest('[role="option"]');
   if (!option) {
+    return;
+  }
+  // JS-mode Command options own their hover highlight in command-filter.js (single owner, and it
+  // also serves bare Commands with no portal) — don't double-write data-focused here.
+  if (option.closest('[data-bb-command="js"]')) {
     return;
   }
   const wrapper = option.closest('[data-portal-content]');

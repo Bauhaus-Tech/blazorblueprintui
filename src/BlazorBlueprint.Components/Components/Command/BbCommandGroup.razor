@@ -2,8 +2,11 @@
 @implements IDisposable
 
 <CascadingValue Value="Id" Name="CommandGroupId">
+    @* JS mode (P3): command-filter.js toggles `hidden` on the group when it has no visible items,
+       keyed on data-bb-command-group; C# stamps no display style. External mode keeps the C# path. *@
     <div class="@CssClass"
-         style="@(_isVisible ? null : "display: none")"
+         data-bb-command-group="@(JsMode ? "true" : null)"
+         style="@(JsMode || _isVisible ? null : "display: none")"
          role="group"
          aria-labelledby="@(string.IsNullOrWhiteSpace(Heading) ? null : $"command-group-{Id}")">
         @if (!string.IsNullOrWhiteSpace(Heading))
@@ -47,6 +50,12 @@
     private bool _isVisible = true;
 
     /// <summary>
+    /// Whether filtering is JS-owned (P3). In JS mode group visibility is JS-owned, so C# neither
+    /// subscribes nor recomputes it.
+    /// </summary>
+    private bool JsMode => Context?.JsFiltering == true;
+
+    /// <summary>
     /// Gets the computed CSS classes for the group container.
     /// </summary>
     private string CssClass => ClassNames.cn(
@@ -68,6 +77,13 @@
     private void HandleContextStateChanged()
     {
         if (Context == null) return;
+
+        // JS owns group visibility in JS mode — a C# re-render would re-stamp the frozen markup and
+        // clobber the JS-written `hidden`. Stay authoritative only for external/fallback filtering.
+        if (JsMode)
+        {
+            return;
+        }
 
         // Show the group only if it has visible items (items that pass the current filter)
         _isVisible = Context.GroupHasVisibleItems(Id);
