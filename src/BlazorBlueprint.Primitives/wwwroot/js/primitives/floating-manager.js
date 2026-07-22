@@ -356,6 +356,14 @@ function onDocumentClick(e) {
   if (!trigger || isDisabled(trigger)) {
     return;
   }
+  // Interactive controls nested inside a JS-owned trigger (e.g. a MultiSelect chip's remove button
+  // or the clear-all button) opt out of toggling the portal by carrying data-bb-no-trigger; their
+  // own delegated handler owns the click. Without this a chip-remove click would also toggle the
+  // panel: the trigger is the delegated engine's now, so a bubble-phase stopPropagation in the
+  // consumer's handler can't cancel this capture-phase listener.
+  if (target.closest('[data-bb-no-trigger]')) {
+    return;
+  }
   const portalId = triggerPortalId(trigger);
   const config = readConfigById(portalId);
   if (!config) {
@@ -381,6 +389,13 @@ function onDocumentKeydown(e) {
   }
   const trigger = target.closest('[data-bb-trigger-click], [data-bb-trigger]');
   if (!trigger || isDisabled(trigger)) {
+    return;
+  }
+  // Same opt-out as onDocumentClick: a keyboard activation (Enter/Space/Arrow) on an interactive
+  // control nested in the trigger (e.g. a MultiSelect chip's remove/clear span, which stays nested
+  // because it is a role=button span, not a real button) must not open the portal. Its own keydown
+  // handler owns the key; this capture-phase listener would otherwise open the panel and steal focus.
+  if (target.closest('[data-bb-no-trigger]')) {
     return;
   }
   const portalId = triggerPortalId(trigger);

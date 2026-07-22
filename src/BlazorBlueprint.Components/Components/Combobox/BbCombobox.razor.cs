@@ -302,9 +302,23 @@ public partial class BbCombobox<TValue> : ComponentBase, IAsyncDisposable
     /// Gets or sets CSS classes applied to the trigger when the dropdown is open.
     /// Default is <c>"bg-accent text-accent-foreground"</c>.
     /// Set to <c>null</c> or empty to disable the active style.
+    /// The <b>default</b> accent is applied via a <c>data-[state=open]:</c> variant keyed on the
+    /// JS-owned trigger <c>data-state</c> (P6), so it appears instantly with the 0-RTT open; a
+    /// <b>custom</b> value stays C# state-driven (may lag one round trip under high latency).
     /// </summary>
     [Parameter]
-    public string? ActiveClass { get; set; } = "bg-accent text-accent-foreground";
+    public string? ActiveClass { get; set; } = DefaultActiveClass;
+
+    private const string DefaultActiveClass = "bg-accent text-accent-foreground";
+    private const string DefaultActiveStateClass =
+        "data-[state=open]:bg-accent data-[state=open]:text-accent-foreground";
+
+    // Default accent → instant/freeze-safe CSS variant; custom accent → C# state-driven (may lag one
+    // round trip); null/empty → disabled. Preserves ActiveClass's existing contracts.
+    private string? ActiveStateClass =>
+        ActiveClass == DefaultActiveClass ? DefaultActiveStateClass
+        : _isOpen && !string.IsNullOrEmpty(ActiveClass) ? ActiveClass
+        : null;
 
     /// <summary>
     /// Tracks whether the popover is currently open.
@@ -328,11 +342,6 @@ public partial class BbCombobox<TValue> : ComponentBase, IAsyncDisposable
     /// Gets a unique identifier for this combobox instance.
     /// </summary>
     private string Id { get; set; } = $"combobox-{Guid.NewGuid():N}";
-
-    /// <summary>
-    /// Gets whether the popover is currently open.
-    /// </summary>
-    private bool GetIsOpen() => _isOpen;
 
     /// <summary>
     /// Validates required parameters.
@@ -627,7 +636,7 @@ public partial class BbCombobox<TValue> : ComponentBase, IAsyncDisposable
         "transition-colors focus-visible:outline-none",
         "disabled:opacity-50 disabled:pointer-events-none",
         "border border-input bg-background hover:bg-accent hover:text-accent-foreground",
-        _isOpen ? ActiveClass : null,
+        ActiveStateClass,
         "h-10 px-3",
         string.IsNullOrWhiteSpace(Class) ? PopoverWidth : null,
         Class

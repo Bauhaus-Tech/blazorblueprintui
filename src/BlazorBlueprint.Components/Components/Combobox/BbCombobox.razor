@@ -4,8 +4,9 @@
 <CascadingValue Value="this" IsFixed="true">
     <div class="@ContainerClass">
         <BbPopover Open="_isOpen" OpenChanged="HandleOpenChanged" RestoreFocusOnClose="_restoreFocusOnClose">
+            @* aria-expanded is NOT set here (P6): the JS-owned trigger freezes it to "false" and JS
+               writes the live value on open/close at 0 round trips; a live C# binding would clobber it. *@
             <BbPopoverTrigger AsChild="false" role="combobox"
-                           aria-expanded="@GetIsOpen().ToString().ToLower()"
                            aria-controls="@($"{Id}-listbox")"
                            aria-haspopup="listbox"
                            aria-describedby="@AriaDescribedBy"

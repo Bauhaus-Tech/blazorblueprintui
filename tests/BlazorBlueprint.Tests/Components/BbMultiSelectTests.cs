@@ -33,13 +33,33 @@ public class BbMultiSelectTests : TestContext
     ];
 
     [Fact]
+    public void TriggerFreezesAriaExpandedAndUsesDataStateAccentVariant()
+    {
+        // P6a: the MultiSelect trigger no longer emits a live aria-expanded (JS owns it via the
+        // frozen marker), and the open accent is a data-[state=open]: CSS variant keyed on the
+        // JS-owned trigger data-state — NOT a C#-computed `_isOpen ? ActiveClass`. Both are freeze
+        // requirements: a JS-owned 0-RTT open must not be clobbered by a C# re-render.
+        var cut = RenderComponent<MultiSelectTestHost>(parameters => parameters
+            .Add(p => p.Options, Options));
+
+        var trigger = cut.Find("button[role=combobox]");
+
+        Assert.Equal("false", trigger.GetAttribute("aria-expanded"));
+        Assert.Equal("closed", trigger.GetAttribute("data-state"));
+        var cssClass = trigger.GetAttribute("class") ?? string.Empty;
+        Assert.Contains("data-[state=open]:bg-accent", cssClass);
+        Assert.Contains("data-[state=open]:text-accent-foreground", cssClass);
+    }
+
+    [Fact]
     public void OpenFocusesSearchInputViaSingleDataAutofocus()
     {
         var cut = RenderComponent<MultiSelectTestHost>(parameters => parameters
             .Add(p => p.Options, Options));
 
         // Open the popover by clicking the trigger (role=combobox).
-        cut.Find("[role=combobox]").Click();
+        // The trigger is JS-owned (P6): it has no C# @onclick, so opening is driven by the delegated
+        // engine's openChanged notify (simulated below), not a Blazor click.
         cut.InvokeAsync(() => _notifications.FireNotifyAll("openChanged", "true"));
 
         // The search input must be the one and only data-autofocus target so the portal.js
@@ -62,7 +82,8 @@ public class BbMultiSelectTests : TestContext
         // First open: search input is the sole data-autofocus target and keyboard setup runs
         // from HandleContentReady (which flips _jsSetupDone = true). Under the portal freeze,
         // content-ready fires on the JS open notify, which the test simulates.
-        cut.Find("[role=combobox]").Click();
+        // The trigger is JS-owned (P6): it has no C# @onclick, so opening is driven by the delegated
+        // engine's openChanged notify (simulated below), not a Blazor click.
         await cut.InvokeAsync(() => _notifications.FireNotifyAll("openChanged", "true"));
         AssertSingleSearchAutofocus(cut);
 
@@ -85,7 +106,8 @@ public class BbMultiSelectTests : TestContext
         // Reopen: the component-scoped _dotNetRef (not disposed on close) and the cached module
         // are reused, and HandleContentReady must re-wire — so the search input regains its
         // single data-autofocus target rather than staying unfocused.
-        cut.Find("[role=combobox]").Click();
+        // The trigger is JS-owned (P6): it has no C# @onclick, so opening is driven by the delegated
+        // engine's openChanged notify (simulated below), not a Blazor click.
         await cut.InvokeAsync(() => _notifications.FireNotifyAll("openChanged", "true"));
         AssertSingleSearchAutofocus(cut);
     }

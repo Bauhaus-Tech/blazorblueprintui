@@ -67,6 +67,25 @@ public class BbComboboxSelectionTests : TestContext
     }
 
     [Fact]
+    public void TriggerFreezesAriaExpandedAndUsesDataStateAccentVariant()
+    {
+        // P6a: the Combobox trigger no longer emits a live aria-expanded (JS owns it via the frozen
+        // marker), and the open accent is a data-[state=open]: CSS variant keyed on the JS-owned
+        // trigger data-state — NOT a C#-computed `_isOpen ? ActiveClass`. Both are freeze
+        // requirements: a JS-owned 0-RTT open must not be clobbered by a C# re-render.
+        var cut = RenderComponent<ComboboxHost>(p => p
+            .Add(x => x.Options, Fruits));
+
+        var trigger = cut.Find("button[role='combobox']");
+
+        Assert.Equal("false", trigger.GetAttribute("aria-expanded"));
+        Assert.Equal("closed", trigger.GetAttribute("data-state"));
+        var cssClass = trigger.GetAttribute("class") ?? string.Empty;
+        Assert.Contains("data-[state=open]:bg-accent", cssClass);
+        Assert.Contains("data-[state=open]:text-accent-foreground", cssClass);
+    }
+
+    [Fact]
     public void CheckmarkIsCssKeyedOnDataSelectedNotAComputedOpacity()
     {
         var cut = RenderComponent<ComboboxHost>(p => p

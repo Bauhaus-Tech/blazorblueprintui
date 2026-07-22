@@ -6,8 +6,9 @@
 <CascadingValue Value="this" IsFixed="true">
 <div class="@ContainerClass">
     <BbPopover Open="_isOpen" OpenChanged="HandleOpenChanged" RestoreFocusOnClose="_restoreFocusOnClose">
+        @* aria-expanded is NOT set here (P6): the JS-owned trigger freezes it to "false" and JS
+           writes the live value on open/close at 0 round trips; a live C# binding would clobber it. *@
         <BbPopoverTrigger AsChild="false" role="combobox"
-                        aria-expanded="@_isOpen.ToString().ToLower()"
                         aria-controls="@($"{Id}-listbox")"
                         aria-haspopup="listbox"
                         aria-multiselectable="true"
@@ -46,6 +47,7 @@
                     <span role="button"
                           tabindex="0"
                           data-bb-chip-clear
+                          data-bb-no-trigger
                           data-bb-ms-listbox="@($"{Id}-listbox")"
                           hidden="@(_initialSelectedValues.Count == 0)"
                           class="rounded-sm opacity-70 hover:opacity-100 focus:outline-none"
@@ -64,8 +66,13 @@
                     {
                         <BbBadge @key="value" Variant="BadgeVariant.Secondary" Class="@TagBadgeClass">
                             @GetDisplayText(value)
+                            @* data-bb-no-trigger: this control lives inside the JS-owned trigger
+                               button, so the delegated (capture-phase) engine must not toggle the
+                               panel on its click/keydown — the bubble-phase @onclick:stopPropagation
+                               cannot cancel a capture-phase listener. *@
                             <button type="button"
                                     class="@TagRemoveButtonCssClass"
+                                    data-bb-no-trigger
                                     aria-label="@($"Remove {GetDisplayText(value)}")"
                                     @onclick="GetRemoveHandler(value)"
                                     @onclick:stopPropagation="true">
@@ -94,6 +101,7 @@
                 {
                     <button type="button"
                             class="rounded-sm opacity-70 hover:opacity-100 focus:outline-none"
+                            data-bb-no-trigger
                             aria-label="@Localizer["MultiSelect.Clear"]"
                             @onclick="ClearAll"
                             @onclick:stopPropagation="true">
@@ -340,6 +348,7 @@
             <span role="button"
                   tabindex="0"
                   data-bb-chip-remove
+                  data-bb-no-trigger
                   data-bb-value-key="@key"
                   class="@TagRemoveButtonCssClass"
                   aria-label="@(label is null ? null : $"Remove {label}")">

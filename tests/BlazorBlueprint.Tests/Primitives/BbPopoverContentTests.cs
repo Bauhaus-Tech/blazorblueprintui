@@ -34,12 +34,13 @@ public class BbPopoverContentTests : TestContext
     }
 
     private (IRenderedComponent<PopoverTestHost> Cut, PopoverContext Context) RenderPopover(
-        bool closeOnClickOutside = true, Action? onContentReady = null)
+        bool closeOnClickOutside = true, Action? onContentReady = null, Action? onEscapeKeyDown = null)
     {
         PopoverContext? context = null;
         var cut = RenderComponent<PopoverTestHost>(parameters => parameters
             .Add(p => p.CloseOnClickOutside, closeOnClickOutside)
             .Add(p => p.OnContentReady, onContentReady is null ? default : EventCallback.Factory.Create(this, onContentReady))
+            .Add(p => p.OnEscapeKeyDown, onEscapeKeyDown is null ? default : EventCallback.Factory.Create<Microsoft.AspNetCore.Components.Web.KeyboardEventArgs>(this, _ => onEscapeKeyDown()))
             .Add(p => p.OnContext, ctx => context = ctx));
 
         Assert.NotNull(context);
@@ -70,10 +71,21 @@ public class BbPopoverContentTests : TestContext
 
         var behaviors = blob.GetProperty("behaviors");
         Assert.True(behaviors.GetProperty("clickOutside").GetBoolean());
-        // Popover has no JS keyboard behaviors — Escape stays a Blazor @onkeydown → bridge close.
+        // Popover has no select/menu keyboard, but Escape is now JS-owned (P6): the engine wires a
+        // standalone Escape-to-close listener on open, so no Blazor @onkeydown for the default case.
         Assert.False(behaviors.GetProperty("selectKeyboard").GetBoolean());
         Assert.False(behaviors.GetProperty("menuKeyboard").GetBoolean());
-        Assert.False(behaviors.GetProperty("escape").GetBoolean());
+        Assert.True(behaviors.GetProperty("escape").GetBoolean());
+    }
+
+    [Fact]
+    public void BlobDisablesJsEscapeWhenConsumerSuppliesOnEscapeKeyDown()
+    {
+        // A consumer OnEscapeKeyDown callback needs C#, so Escape falls back to the Blazor @onkeydown
+        // and JS escape is NOT wired (otherwise the portal would close twice).
+        var (cut, _) = RenderPopover(onEscapeKeyDown: () => { });
+
+        Assert.False(Blob(cut).GetProperty("behaviors").GetProperty("escape").GetBoolean());
     }
 
     [Fact]
@@ -98,6 +110,35 @@ public class BbPopoverContentTests : TestContext
         // the open/close flicker. So even with the context open, C# still emits "closed".
         var content = cut.Find("[data-side]");
         Assert.Equal("closed", content.GetAttribute("data-state"));
+        // data-side is frozen too (JS owns placement); C# renders the constant.
+        Assert.Equal("bottom", content.GetAttribute("data-side"));
+    }
+
+    [Fact]
+    public void ContentHasNoServerKeydownHandlerWhenNoOnEscapeCallback()
+    {
+        // Escape is JS-owned by default (P6): the content div wires NO Blazor @onkeydown, so
+        // keystrokes in the content cost 0 round trips. bUnit throws when dispatching an event the
+        // element has no handler for — the proof that no server-side keydown handler exists.
+        var (cut, _) = RenderPopover();
+        var content = cut.Find("[data-side]");
+
+        Assert.Throws<MissingEventHandlerException>(() => content.KeyDown(Key.Escape));
+    }
+
+    [Fact]
+    public void ContentWiresServerKeydownHandlerWhenOnEscapeCallbackSupplied()
+    {
+        // A consumer OnEscapeKeyDown needs C#, so the Blazor @onkeydown is wired (and JS escape is
+        // disabled — see BlobDisablesJsEscapeWhenConsumerSuppliesOnEscapeKeyDown). Dispatching a
+        // keydown must therefore NOT throw.
+        var escaped = 0;
+        var (cut, _) = RenderPopover(onEscapeKeyDown: () => escaped++);
+        var content = cut.Find("[data-side]");
+
+        content.KeyDown(Key.Escape);
+
+        Assert.Equal(1, escaped);
     }
 
     [Fact]
@@ -204,6 +245,9 @@ public class BbPopoverContentTests : TestContext
         public EventCallback OnContentReady { get; set; }
 
         [Parameter]
+        public EventCallback<Microsoft.AspNetCore.Components.Web.KeyboardEventArgs> OnEscapeKeyDown { get; set; }
+
+        [Parameter]
         public Action<PopoverContext>? OnContext { get; set; }
 
         protected override void BuildRenderTree(RenderTreeBuilder builder)
@@ -221,6 +265,7 @@ public class BbPopoverContentTests : TestContext
                 popoverBuilder.OpenComponent<BbPopoverContent>(2);
                 popoverBuilder.AddComponentParameter(3, "CloseOnClickOutside", CloseOnClickOutside);
                 popoverBuilder.AddComponentParameter(4, "OnContentReady", OnContentReady);
+                popoverBuilder.AddComponentParameter(6, "OnEscapeKeyDown", OnEscapeKeyDown);
                 popoverBuilder.AddComponentParameter(5, "ChildContent",
                     (RenderFragment)(b => b.AddContent(0, "popover content")));
                 popoverBuilder.CloseComponent();

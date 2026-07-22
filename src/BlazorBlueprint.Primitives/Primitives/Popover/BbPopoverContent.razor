@@ -29,15 +29,11 @@
                 MatchAnchorWidth="@MatchTriggerWidth"
                 Strategy="@Strategy"
                 ZIndex="@ZIndex"
-                ForceMount="@ForceMount"
-                OnReady="@HandleFloatingReady"
-                OnPlacementChanged="@HandlePlacementChanged">
+                ForceMount="@ForceMount">
     @RenderPopoverContent()
 </BbFloatingPortal>
 
 @code {
-    private string _actualPlacement = "bottom";
-
     [CascadingParameter]
     private PopoverContext Context { get; set; } = null!;
 
@@ -180,15 +176,17 @@
         // Trigger is toggle: a JS-owned trigger click toggles open/closed (the delegated engine reads
         // this; a click while open closes with focus staying on the trigger). This restores the
         // close-on-trigger-click a user expects — the old open-only relied on the deleted
-        // pointer-events guard to fall through to click-outside. The still-C# non-AsChild trigger
-        // (Combobox/MultiSelect, until P6) is unaffected: it never reads this and keeps its own
-        // open-only C# HandleClick. Escape stays a Blazor @onkeydown that flows focus-restore through
-        // the bridge, so it is not a JS-wired escape behavior.
+        // pointer-events guard to fall through to click-outside. Escape is JS-owned too (P6): the
+        // standalone Escape listener the engine wires on open closes the portal at 0 round trips and
+        // restores focus via the close reason. The one exception is a consumer OnEscapeKeyDown
+        // callback: that needs C#, so when it is present Escape falls back to the Blazor @onkeydown
+        // (RenderPopoverContent) and JS escape is NOT wired, to avoid a double close.
         _floatingConfig = new FloatingConfig
         {
             Kind = FloatingKind,
             Trigger = "toggle",
             ClickOutside = CloseOnClickOutside,
+            Escape = CloseOnEscape && !OnEscapeKeyDown.HasDelegate,
         };
     }
 
@@ -241,40 +239,46 @@
 
     private RenderFragment RenderPopoverContent() => __builder =>
     {
-        @* data-state is FROZEN "closed" (PLAN-JS-0-RTT.md §1.2/§2.9): JS owns it on open/close via the
-           reveal/conceal strategy, and the enter/exit animate classes key on it. C# rendering a live
-           Context.IsOpen value here would double-write the attribute and, on a real circuit, fire the
-           animate-in/out out of sync with the JS write → the visible open/close flicker. Frozen so
-           Blazor's diff no-ops and only JS drives the animation. data-side is likewise JS-owned
-           (constant here; the frozen portal never fires OnPlacementChanged). *@
+        @* data-state and data-side are FROZEN (PLAN-JS-0-RTT.md §1.2/§2.9): JS owns them on
+           open/close via the reveal/conceal strategy, and the enter/exit animate classes key on
+           data-state. C# rendering a live value here would double-write and, on a real circuit, fire
+           the animate-in/out out of sync with the JS write → the visible open/close flicker. Frozen
+           so Blazor's diff no-ops and only JS drives the animation/placement. Escape is JS-owned
+           (the standalone Escape listener the engine wires on open); the Blazor @onkeydown is wired
+           only when a consumer OnEscapeKeyDown callback needs C# (see OnParametersSet). *@
         <div id="@Context.ContentId"
              role="@Role"
              tabindex="-1"
-             @onkeydown="HandleKeyDown"
-             @attributes="AdditionalAttributes"
+             @attributes="BuildContentAttributes()"
              data-state="closed"
-             data-side="@_actualPlacement">
+             data-side="bottom">
             @ChildContent
         </div>
     };
 
-    private void HandlePlacementChanged(string placement)
+    /// <summary>
+    /// Content attributes: the consumer's AdditionalAttributes plus — only when a consumer
+    /// <see cref="OnEscapeKeyDown"/> callback is present — the Blazor <c>onkeydown</c> handler that
+    /// serves it. Without that callback there is no C# keydown handler at all (Escape is JS-owned),
+    /// so keystrokes in the content cost 0 round trips.
+    /// </summary>
+    private Dictionary<string, object> BuildContentAttributes()
     {
-        // EventCallback already triggers a re-render — no explicit StateHasChanged needed
-        _actualPlacement = string.IsNullOrEmpty(placement) ? "bottom" : placement.Split('-')[0];
-    }
-
-    private async Task HandleFloatingReady()
-    {
-        // Click-outside is now wired JS-side by the batched open; only C# state work remains.
-        // Notify subscribers that content is ready (for focus management, etc.)
-        Context.NotifyContentReady();
-
-        // Also invoke the parameter callback if provided
-        if (OnContentReady.HasDelegate)
+        var merged = new Dictionary<string, object>(StringComparer.Ordinal);
+        if (AdditionalAttributes != null)
         {
-            await OnContentReady.InvokeAsync();
+            foreach (var attribute in AdditionalAttributes)
+            {
+                merged[attribute.Key] = attribute.Value;
+            }
         }
+
+        if (OnEscapeKeyDown.HasDelegate)
+        {
+            merged["onkeydown"] = EventCallback.Factory.Create<KeyboardEventArgs>(this, HandleKeyDown);
+        }
+
+        return merged;
     }
 
     [JSInvokable]

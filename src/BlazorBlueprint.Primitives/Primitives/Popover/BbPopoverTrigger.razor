@@ -11,15 +11,16 @@
 }
 else
 {
+    @* JS-owned trigger (P6): the delegated floating engine opens/closes via data-bb-trigger at 0
+       round trips. aria-expanded/data-state are frozen closed here and written live by JS after
+       mount, so C# re-renders never clobber them; the pointer-events:none open guard is gone (the
+       toggle config closes on a trigger click). *@
     <button type="button"
             id="@Context.TriggerId"
             @ref="@_triggerRef"
-            @onclick="HandleClick"
-            @attributes="AdditionalAttributes"
+            @attributes="BuildTriggerButtonAttributes()"
             aria-haspopup="true"
-            aria-expanded="@Context.IsOpen.ToString().ToLower()"
-            aria-controls="@Context.ContentId"
-            style="@(Context.IsOpen ? "pointer-events: none;" : "")">
+            aria-controls="@Context.ContentId">
         @ChildContent
     </button>
 }
@@ -57,8 +58,10 @@ else
     public EventCallback<MouseEventArgs> OnClick { get; set; }
 
     /// <summary>
-    /// Whether to use custom click handling. When true, only OnClick is invoked.
-    /// Default is false (popover opens on click).
+    /// Whether to use custom click handling. When true (together with an <see cref="OnClick"/>), a
+    /// trigger click invokes only <see cref="OnClick"/> and does NOT open the popover — the trigger
+    /// is not wired to the JS floating engine, so opening is left to the consumer (e.g. programmatic
+    /// <c>Open</c>). Default is false (the popover opens/closes on a trigger click, 0 round trips).
     /// </summary>
     [Parameter]
     public bool CustomClickHandling { get; set; } = false;
@@ -117,33 +120,62 @@ else
         return _cachedTriggerContext;
     }
 
-    private async Task HandleClick(MouseEventArgs args)
+    /// <summary>
+    /// With <see cref="CustomClickHandling"/> and an <see cref="OnClick"/>, the documented contract
+    /// is that the consumer's handler fully owns the click and the trigger does NOT open the popover.
+    /// So that trigger is not JS-owned: it omits <c>data-bb-trigger</c>, so the delegated engine never
+    /// opens it on a click (the popover is opened programmatically instead). Every other JS-owned
+    /// freeze still applies.
+    /// </summary>
+    private bool IsCustomClickHandling => CustomClickHandling && OnClick.HasDelegate;
+
+    /// <summary>
+    /// Builds the non-AsChild button's attributes: any consumer-supplied AdditionalAttributes with
+    /// the frozen JS-owned trigger markers overlaid on top (so a consumer's live
+    /// <c>aria-expanded</c> — e.g. Combobox/MultiSelect — can never clobber the value JS owns).
+    /// <c>aria-expanded</c>/<c>data-state</c> are frozen closed and written by JS on open (JS finds
+    /// the trigger by its id even for a programmatic open), so C# never clobbers them. In the default
+    /// mode the delegated engine owns the OPEN via <c>data-bb-trigger</c> with no Blazor handler, so a
+    /// trigger without an <see cref="OnClick"/> stays 0 round trips; when <see cref="OnClick"/> is
+    /// supplied it is preserved as a side-effect-only handler that never toggles the overlay.
+    /// </summary>
+    private Dictionary<string, object> BuildTriggerButtonAttributes()
     {
-        // IMPORTANT: Only OPEN the popover from the trigger, never close it.
-        // Closing is handled by click-outside detection or explicit close actions.
-        // This prevents Blazor Server event routing edge cases where clicks inside
-        // the popover content can incorrectly trigger the trigger's click handler
-        // during component re-renders.
-        if (Context.IsOpen)
+        var merged = new Dictionary<string, object>(StringComparer.Ordinal);
+        if (AdditionalAttributes != null)
         {
-            return;
-        }
-
-        if (CustomClickHandling && OnClick.HasDelegate)
-        {
-            // Custom handling only
-            await OnClick.InvokeAsync(args);
-        }
-        else
-        {
-            // Default: open popover and store trigger element for positioning
-            Context.Open(_triggerRef);
-
-            // Also invoke custom handler if provided
-            if (OnClick.HasDelegate)
+            foreach (var attribute in AdditionalAttributes)
             {
-                await OnClick.InvokeAsync(args);
+                merged[attribute.Key] = attribute.Value;
             }
+        }
+
+        merged["aria-expanded"] = "false";
+        merged["data-state"] = "closed";
+
+        if (!IsCustomClickHandling)
+        {
+            merged["data-bb-trigger"] = Context.PortalId;
+        }
+
+        if (OnClick.HasDelegate)
+        {
+            merged["onclick"] = EventCallback.Factory.Create<MouseEventArgs>(this, HandleSideEffectClick);
+        }
+
+        return merged;
+    }
+
+    /// <summary>
+    /// Side-effect-only click handler for a JS-owned trigger that was given an <see cref="OnClick"/>.
+    /// It never opens or closes the overlay (the delegated engine owns that), so there is no
+    /// double-open; it only forwards the consumer's callback.
+    /// </summary>
+    private async Task HandleSideEffectClick(MouseEventArgs args)
+    {
+        if (OnClick.HasDelegate)
+        {
+            await OnClick.InvokeAsync(args);
         }
     }
 
