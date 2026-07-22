@@ -231,7 +231,7 @@ function wireStandaloneEscape(config) {
 // Open / close pipelines (§2.4 / §2.5).
 // ---------------------------------------------------------------------------
 
-async function openPortal(config) {
+async function openPortal(config, initialFocus = null) {
   if (openPortals.has(config.portalId)) {
     return;
   }
@@ -248,13 +248,21 @@ async function openPortal(config) {
     closePortal(toClose, 'single-open');
   }
 
+  const behaviors = buildBehaviors(config);
+  // WAI-ARIA menu-button: a keyboard open focuses the first (ArrowDown/Enter/Space) or last
+  // (ArrowUp) item. Only menu-kind portals carry menuKeyboard, so this is a no-op for every other
+  // kind (a mouse open passes null → the content's data-autofocus focuses the container instead).
+  if (initialFocus && behaviors && behaviors.menuKeyboard) {
+    behaviors.menuKeyboard.initialFocus = initialFocus;
+  }
+
   const result = await openFloating({
     portalId: config.portalId,
     anchor: trigger,
     floating: wrapper,
     contentId: config.contentId,
     positioning: { ...config.positioning },
-    behaviors: buildBehaviors(config),
+    behaviors,
     revealStrategy: dataStateRevealStrategy
   });
 
@@ -408,10 +416,19 @@ function onDocumentKeydown(e) {
     case 'Enter':
     case ' ':
     case 'ArrowDown':
-    case 'ArrowUp':
+      // Opening via keyboard focuses the FIRST item (menu-button pattern; ignored by non-menu kinds).
+      // preventDefault also suppresses the native <button> activation click so a toggle trigger does
+      // not open-then-close on one Enter/Space press.
       e.preventDefault();
       if (!openPortals.has(portalId)) {
-        openPortal(config);
+        openPortal(config, 'first');
+      }
+      break;
+    case 'ArrowUp':
+      // ArrowUp opens and focuses the LAST item (menu-button pattern).
+      e.preventDefault();
+      if (!openPortals.has(portalId)) {
+        openPortal(config, 'last');
       }
       break;
     case 'Escape':

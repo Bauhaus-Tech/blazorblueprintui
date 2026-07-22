@@ -12,7 +12,10 @@
     is driven through the bridge while the trigger/item activation stay C# until P6.
 *@
 
-<BbFloatingPortal IsOpen="@(Context.IsOpen && Context.State.TriggerElement.HasValue)"
+@* The IsOpen gate no longer requires TriggerElement.HasValue: the trigger is JS-owned (P6b) and JS
+   positions by TriggerId (getElementById), not the ElementReference — the same de-gating P5 did for
+   Popover, which also removes the fragile dependency on OnAfterRender registration order. *@
+<BbFloatingPortal IsOpen="@Context.IsOpen"
                 IsOpenChanged="@OnPortalOpenChanged"
                 Config="@_floatingConfig"
                 RestoreFocusOnClose="@Context.State.RestoreFocusOnClose"
@@ -27,14 +30,11 @@
                 MatchAnchorWidth="@MatchTriggerWidth"
                 Strategy="@Strategy"
                 ZIndex="@ZIndex"
-                ForceMount="@ForceMount"
-                OnPlacementChanged="@HandlePlacementChanged">
+                ForceMount="@ForceMount">
     @RenderDropdownContent()
 </BbFloatingPortal>
 
 @code {
-    private string _actualPlacement = "bottom";
-
     [CascadingParameter]
     private DropdownMenuContext Context { get; set; } = null!;
 
@@ -163,7 +163,7 @@
                 "Ensure DropdownMenuContent is a child of a DropdownMenu component.");
         }
 
-        _portalId = $"dropdown-portal-{Context.ContentId}";
+        _portalId = Context.PortalId;
 
         // Component-scoped, not open-scoped: BehaviorsProvider serializes this ref on every
         // open, so it is created once and disposed only in DisposeAsync — never on close
@@ -205,14 +205,20 @@
 
     private RenderFragment RenderDropdownContent() => __builder =>
     {
+        @* data-state and data-side are FROZEN (§1.2/§2.9): JS owns them on open/close via the
+           reveal/conceal strategy, and the enter/exit animate classes key on data-state. A live
+           Context.IsOpen value here would double-write and fire the animation out of sync with the JS
+           write on a real circuit — the open/close flicker. Frozen so Blazor's diff no-ops and only
+           JS drives the animation/placement. The div renders NO width: MatchTriggerWidth flows to the
+           JS size middleware (BbFloatingPortal → MatchReferenceWidth), the sole width writer (§4). *@
         <div id="@Context.ContentId"
              role="menu"
              aria-labelledby="@Context.TriggerId"
              tabindex="-1"
              data-autofocus
              @attributes="AdditionalAttributes"
-             data-state="@(Context.IsOpen ? "open" : "closed")"
-             data-side="@_actualPlacement">
+             data-state="closed"
+             data-side="bottom">
             <CascadingValue Value="Context" IsFixed="true">
                 <CascadingValue Value="this" Name="DropdownMenuContentContext" IsFixed="true">
                     @ChildContent
@@ -220,12 +226,6 @@
             </CascadingValue>
         </div>
     };
-
-    private void HandlePlacementChanged(string placement)
-    {
-        // EventCallback already triggers a re-render — no explicit StateHasChanged needed
-        _actualPlacement = string.IsNullOrEmpty(placement) ? "bottom" : placement.Split('-')[0];
-    }
 
     [JSInvokable]
     [EditorBrowsable(EditorBrowsableState.Never)]

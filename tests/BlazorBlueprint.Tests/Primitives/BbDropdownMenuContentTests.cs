@@ -100,6 +100,39 @@ public class BbDropdownMenuContentTests : TestContext
     }
 
     [Fact]
+    public void ContentDataStateAndSideAreFrozenEvenWhenContextOpen()
+    {
+        var (cut, context) = RenderDropdown();
+
+        cut.InvokeAsync(() => context.Open(new ElementReference("trigger-el")));
+        cut.WaitForAssertion(() => Assert.True(context.IsOpen), WaitTimeout);
+
+        // data-state/data-side are FROZEN (§1.2/§2.9): JS owns them on open/close; a live
+        // Context.IsOpen value would double-write and fire the animate classes out of sync with JS on
+        // a real circuit — the open/close flicker. So even with the context open, C# emits the frozen
+        // closed/bottom values (the diff no-ops; JS drives the animation/placement).
+        var menu = cut.Find("[role='menu']");
+        Assert.Equal("closed", menu.GetAttribute("data-state"));
+        Assert.Equal("bottom", menu.GetAttribute("data-side"));
+    }
+
+    [Fact]
+    public void ContentRendersNoWidthJsSizeMiddlewareOwnsIt()
+    {
+        // MatchTriggerWidth de-ownership (§4): C# renders NO width anywhere; the JS size middleware
+        // (via BbFloatingPortal → MatchReferenceWidth) is the sole width writer, so a re-render can
+        // never wipe a JS-applied width. The menu div has no style, and the frozen portal wrapper's
+        // style carries only z-index.
+        var (cut, _) = RenderDropdown(matchTriggerWidth: true);
+
+        var menu = cut.Find("[role='menu']");
+        Assert.DoesNotContain("width", menu.GetAttribute("style") ?? string.Empty);
+
+        var wrapper = cut.Find("[data-bb-floating]");
+        Assert.DoesNotContain("width", wrapper.GetAttribute("style") ?? string.Empty);
+    }
+
+    [Fact]
     public void OpenDrivesOpenPortalByIdBridge()
     {
         var (cut, context) = RenderDropdown();

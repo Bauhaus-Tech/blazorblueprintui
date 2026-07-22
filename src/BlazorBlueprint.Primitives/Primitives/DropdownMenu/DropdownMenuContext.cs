@@ -64,6 +64,13 @@ public class DropdownMenuContext : PrimitiveContextWithEvents<DropdownMenuState>
     public string ContentId => GetScopedId("content");
 
     /// <summary>
+    /// Gets the id of the JS-owned floating portal wrapper — the single source of truth the JS
+    /// floating engine keys on (rendered as the trigger's <c>data-bb-trigger</c>, the portal wrapper
+    /// id, and the config blob's portal id).
+    /// </summary>
+    public string PortalId => $"dropdown-portal-{ContentId}";
+
+    /// <summary>
     /// Gets whether the dropdown menu is currently open.
     /// </summary>
     public bool IsOpen => State.IsOpen;

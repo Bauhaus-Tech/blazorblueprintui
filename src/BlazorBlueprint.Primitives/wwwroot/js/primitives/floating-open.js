@@ -141,7 +141,11 @@ export async function openFloating(options) {
       if (behaviors.menuKeyboard) {
         menuKeyboard.initialize(contentEl, behaviors.menuKeyboard.dotNetRef, contentId, {
           mode: behaviors.menuKeyboard.mode ?? 'vertical',
-          loop: behaviors.menuKeyboard.loop !== false
+          loop: behaviors.menuKeyboard.loop !== false,
+          // WAI-ARIA menu-button: a keyboard open (ArrowDown/Enter/Space → "first", ArrowUp →
+          // "last") focuses the item directly; a mouse open leaves this null so the container's
+          // data-autofocus takes focus and the first ArrowDown then moves to the first item.
+          initialFocus: behaviors.menuKeyboard.initialFocus ?? null
         });
         cleanups.push(() => menuKeyboard.dispose(contentId));
       }
