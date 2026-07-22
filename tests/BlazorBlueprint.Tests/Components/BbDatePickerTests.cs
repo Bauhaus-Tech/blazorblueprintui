@@ -10,29 +10,37 @@ namespace BlazorBlueprint.Tests.Components;
 
 public class BbDatePickerTests : TestContext
 {
+    private const string ManagerModulePath = "./_content/BlazorBlueprint.Primitives/js/primitives/floating-manager.js";
     private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(3);
 
-    private readonly FakeFloatingService _floatingService = new();
+    private readonly CapturingNotificationService _notifications = new();
 
     public BbDatePickerTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
+        JSInterop.SetupModule(ManagerModulePath).Mode = JSRuntimeMode.Loose;
         Services.AddBlazorBlueprintComponents();
-        Services.AddSingleton<IFloatingService>(_floatingService);
+        Services.AddScoped<IFloatingNotificationService>(_ => _notifications);
     }
 
     // Under ForceMount the calendar stays mounted across close, so the month-reset that used to
     // come "for free" from a re-mount is gone. HandleOpenChanged bumps the calendar's @key on
     // each open to recreate it with its month reset to the selected date. Without that, reopening
     // after navigating months would show the navigated month instead of the selected one.
+    // The trigger is JS-owned (PLAN-JS-0-RTT.md §2.2), so opening is simulated via the openChanged
+    // notify the JS engine fires — the same path a real delegated click drives.
     [Fact]
     public void ReopenResetsCalendarMonthToSelectedDate()
     {
         var cut = RenderComponent<DatePickerTestHost>(parameters => parameters
             .Add(p => p.Value, new DateTime(2026, 7, 15)));
 
-        // Trigger only opens (never toggles closed), so each reopen needs a real close first.
-        cut.Find("button[class*='280px']").Click();
+        // The picker's popover trigger (the JS-owned outer button); its data-bb-trigger is the popover
+        // portal id. (The calendar's own month/year Select trigger also carries data-bb-trigger, so
+        // scope to the outer w-[280px] trigger.)
+        var portalId = cut.Find("button[class*='280px']").GetAttribute("data-bb-trigger")!;
+
+        cut.InvokeAsync(() => _notifications.FireNotify(portalId, "openChanged", "true"));
         cut.WaitForAssertion(
             () => Assert.NotEmpty(cut.FindAll("[id$='-day-20260715']")), WaitTimeout);
 
@@ -45,7 +53,7 @@ public class BbDatePickerTests : TestContext
         cut.Find("div[data-side]").KeyDown(key: "Escape");
         cut.WaitForAssertion(
             () => Assert.Empty(cut.FindAll("div[data-side][data-state=open]")), WaitTimeout);
-        cut.Find("button[class*='280px']").Click();
+        cut.InvokeAsync(() => _notifications.FireNotify(portalId, "openChanged", "true"));
 
         // The @key bump recreated the calendar with the month reset to the selected date.
         cut.WaitForAssertion(
@@ -68,11 +76,22 @@ public class BbDatePickerTests : TestContext
         }
     }
 
-    private sealed class FakeFloatingService : IFloatingService
+    private sealed class CapturingNotificationService : IFloatingNotificationService
     {
-        public Task<FloatingOpenResult> OpenAsync(FloatingOpenRequest request)
-            => Task.FromResult(new FloatingOpenResult { Succeeded = true, Placement = "bottom" });
+        private readonly Dictionary<string, Action<string, string?>> _handlers = new(StringComparer.Ordinal);
 
-        public ValueTask CloseAsync(string portalId, long? generation = null) => ValueTask.CompletedTask;
+        public void Register(string portalId, Action<string, string?> handler) => _handlers[portalId] = handler;
+
+        public void Unregister(string portalId) => _handlers.Remove(portalId);
+
+        public Task InitializeAsync() => Task.CompletedTask;
+
+        public void FireNotify(string portalId, string kind, string? payload)
+        {
+            if (_handlers.TryGetValue(portalId, out var handler))
+            {
+                handler(kind, payload);
+            }
+        }
     }
 }

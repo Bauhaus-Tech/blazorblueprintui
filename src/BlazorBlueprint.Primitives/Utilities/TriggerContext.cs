@@ -91,11 +91,14 @@ public class TriggerContext
     public Action<Microsoft.AspNetCore.Components.ElementReference>? SetTriggerElement { get; init; }
 
     /// <summary>
-    /// When true, the child trigger element should apply <c>pointer-events: none</c>
-    /// while <see cref="IsOpen"/> is true. This mirrors the guard the non-AsChild
-    /// trigger button applies, so a single gesture can't both close the overlay via
-    /// click-outside detection and immediately re-open it via the trigger's click
-    /// handler (Blazor Server can deliver both for one click).
+    /// Frozen, JS-owned trigger markers (PLAN-JS-0-RTT.md §2.2) the child splats onto its root
+    /// element <b>instead of</b> wiring a Blazor <c>@onclick</c> → <see cref="Toggle"/>. When this is
+    /// non-null the trigger is JS-owned: the delegated floating engine handles click/keyboard via the
+    /// <c>data-bb-trigger</c> marker and owns the <c>aria-expanded</c>/<c>data-state</c> that vary with
+    /// open state, so opening is zero round trips. Contains <c>data-bb-trigger</c> (= the portal id),
+    /// <c>aria-haspopup</c>, <c>aria-controls</c>, and the frozen <c>aria-expanded="false"</c> /
+    /// <c>data-state="closed"</c> the JS engine overwrites after mount. Null for still-C# triggers
+    /// (Dialog/Sheet), which keep using <see cref="Toggle"/>.
     /// </summary>
-    public bool SuppressPointerEventsWhenOpen { get; init; }
+    public IReadOnlyDictionary<string, object>? TriggerAttributes { get; init; }
 }

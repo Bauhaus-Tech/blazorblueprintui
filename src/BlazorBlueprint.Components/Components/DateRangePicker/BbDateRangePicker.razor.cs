@@ -282,6 +282,26 @@ public partial class BbDateRangePicker : ComponentBase
         }
     }
 
+    /// <summary>
+    /// Tracks the popover open state and resets the visible month(s) each time the picker opens
+    /// (PLAN-JS-0-RTT.md P5). Under the JS-owned trigger the open originates in JS and reaches C#
+    /// through the <c>openChanged</c> notify → <c>OpenChanged</c>; the content stays mounted
+    /// (unconditional ForceMount), so this state-driven reset replaces the mount/unmount reset. The
+    /// reset re-renders the calendar inside the already-open, JS-owned panel — an accepted
+    /// calendar-interior render (§P5), which the freeze contract keeps visually stable.
+    /// </summary>
+    private void HandleOpenChanged(bool isOpen)
+    {
+        if (isOpen && !_isOpen)
+        {
+            InitializeDisplayMonths();
+            _cachedWeeksMonth1 = null;
+            _cachedWeeksMonth2 = null;
+        }
+
+        _isOpen = isOpen;
+    }
+
     private void InitializeDisplayMonths()
     {
         if (Value != null)

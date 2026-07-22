@@ -13,7 +13,7 @@
     close reason so JS restores focus exactly once.
 *@
 
-<BbFloatingPortal IsOpen="@(Context.IsOpen && Context.State.TriggerElement.HasValue)"
+<BbFloatingPortal IsOpen="@Context.IsOpen"
                 IsOpenChanged="@OnPortalOpenChanged"
                 OnValueNotified="@OnValueNotified"
                 Config="@_floatingConfig"
@@ -196,7 +196,7 @@
                 "Ensure PopoverContent is a child of a Popover component.");
         }
 
-        _portalId = $"popover-portal-{Context.ContentId}";
+        _portalId = Context.PortalId;
 
         // Surface the portal id so a host (Combobox) can address the JS engine for the downward push.
         if (OnPortalIdReady.HasDelegate)
@@ -295,6 +295,17 @@
     {
         if (open)
         {
+            // A JS-owned trigger (§2.2) opens the portal directly, so the open originates in JS and
+            // C# learns of it here. Sync the context open so @bind-Open consumers (DateRangePicker's
+            // _isOpen, its reset-month-on-open, its close-on-Apply) see the true state. The echo-guard
+            // (_jsOpenState, already set by the notify) keeps the resulting parameter change from
+            // driving the bridge back to JS. Un-migrated (C#-trigger) opens already have the context
+            // open, so this is a no-op for them.
+            if (!Context.IsOpen)
+            {
+                Context.Open(Context.State.TriggerElement);
+            }
+
             Context.NotifyContentReady();
             if (OnContentReady.HasDelegate)
             {

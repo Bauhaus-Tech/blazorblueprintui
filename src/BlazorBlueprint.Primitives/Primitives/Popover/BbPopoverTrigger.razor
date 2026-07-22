@@ -91,15 +91,27 @@ else
             {
                 TriggerId = Context.TriggerId,
                 IsOpen = Context.IsOpen,
-                // Toggle now only opens when closed (to prevent Blazor event routing edge cases)
+                // Toggle now only opens when closed (to prevent Blazor event routing edge cases).
+                // Retained for AsChild children that are NOT JS-owned (they don't splat
+                // TriggerAttributes); a JS-owned child (BbButton) ignores it and lets the delegated
+                // engine own the click via data-bb-trigger — see TriggerAttributes below.
                 Toggle = () => { if (!Context.IsOpen) Context.Open(_asChildTriggerRef); },
                 Open = () => Context.Open(_asChildTriggerRef),
                 Close = () => Context.Close(),
                 AriaHasPopup = "true",
                 AriaControls = Context.ContentId,
                 SetTriggerElement = (ElementReference el) => _asChildTriggerRef = el,
-                // Mirror the pointer-events guard the non-AsChild trigger button applies
-                SuppressPointerEventsWhenOpen = true
+                // JS-owned trigger markers (§2.2): the child splats these onto its root element so the
+                // delegated floating engine handles the click at 0 round trips. Frozen — JS overwrites
+                // aria-expanded/data-state after mount, so C# never clobbers the live values.
+                TriggerAttributes = new Dictionary<string, object>
+                {
+                    ["data-bb-trigger"] = Context.PortalId,
+                    ["aria-haspopup"] = "true",
+                    ["aria-controls"] = Context.ContentId,
+                    ["aria-expanded"] = "false",
+                    ["data-state"] = "closed"
+                }
             };
         }
         return _cachedTriggerContext;

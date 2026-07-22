@@ -52,6 +52,14 @@ public class PopoverContext : PrimitiveContextWithEvents<PopoverState>
     public string ContentId => GetScopedId("content");
 
     /// <summary>
+    /// Gets the floating portal id for this popover (PLAN-JS-0-RTT.md §2.1). This is the single
+    /// source of truth for the id the JS engine keys on: the content component renders it as the
+    /// portal wrapper's DOM id and serializes it into the config blob, and a JS-owned AsChild trigger
+    /// renders it as its <c>data-bb-trigger</c> so a delegated click resolves this portal's config.
+    /// </summary>
+    public string PortalId => $"popover-portal-{ContentId}";
+
+    /// <summary>
     /// Gets whether the popover is currently open.
     /// </summary>
     public bool IsOpen => State.IsOpen;

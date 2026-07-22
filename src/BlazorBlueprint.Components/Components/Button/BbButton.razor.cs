@@ -260,12 +260,69 @@ public partial class BbButton : ComponentBase
         },
         // Disabled anchor styles (`:disabled` pseudo-class doesn't work on `<a>` elements)
         HasHref && IsDisabled ? "pointer-events-none cursor-not-allowed opacity-50" : null,
-        // AsChild trigger guard: while the overlay is open, ignore pointer events so a
-        // single click can't close it via click-outside and re-open it via this button
-        TriggerContext is { IsOpen: true, SuppressPointerEventsWhenOpen: true } ? "pointer-events-none" : null,
         // Custom classes (if provided)
         Class
     );
+
+    /// <summary>
+    /// Whether this button is acting as a JS-owned floating trigger (PLAN-JS-0-RTT.md §2.2): the
+    /// parent trigger (Popover AsChild) supplied frozen <see cref="TriggerContext.TriggerAttributes"/>
+    /// the button splats instead of wiring a Blazor click. When true the button renders the delegated
+    /// engine's markers and no <c>@onclick</c>/<c>@onkeydown</c> trigger handlers, so opening is
+    /// zero round trips and JS owns <c>aria-expanded</c>/<c>data-state</c>.
+    /// </summary>
+    private bool IsJsOwnedTrigger => TriggerContext?.TriggerAttributes != null;
+
+    /// <summary>
+    /// The frozen JS-owned trigger markers merged with any pass-through attributes, splatted onto the
+    /// trigger button. <c>class</c>/<c>id</c> are dropped (rendered inline from <see cref="CssClass"/>
+    /// and <see cref="TriggerContext.TriggerId"/>); the trigger markers win over pass-throughs so a
+    /// consumer can't accidentally override <c>aria-expanded</c>/<c>data-bb-trigger</c>.
+    /// </summary>
+    private Dictionary<string, object> JsOwnedTriggerAttributes
+    {
+        get
+        {
+            var merged = AdditionalAttributes != null
+                ? new Dictionary<string, object>(AdditionalAttributes)
+                : new Dictionary<string, object>();
+            merged.Remove("class");
+            merged.Remove("id");
+            foreach (var attribute in TriggerContext!.TriggerAttributes!)
+            {
+                merged[attribute.Key] = attribute.Value;
+            }
+
+            // The delegated engine owns the OPEN via data-bb-trigger (no Blazor handler needed), so a
+            // trigger without an OnClick stays 0 round trips. But OnClick is a documented public param:
+            // if the consumer supplied one, preserve it as a side-effect handler — it never toggles the
+            // overlay (JS owns that), so there is no double-open, and the round trip it costs is the
+            // consumer's own opt-in, not the open path.
+            if (OnClick.HasDelegate)
+            {
+                merged["onclick"] = EventCallback.Factory.Create<MouseEventArgs>(this, HandleJsOwnedTriggerClick);
+            }
+
+            return merged;
+        }
+    }
+
+    /// <summary>
+    /// Click handler for a JS-owned trigger that supplied an <see cref="OnClick"/>: invokes only the
+    /// consumer's callback (never the overlay toggle — the delegated engine owns opening).
+    /// </summary>
+    private async Task HandleJsOwnedTriggerClick(MouseEventArgs args)
+    {
+        if (IsDisabled)
+        {
+            return;
+        }
+
+        if (OnClick.HasDelegate)
+        {
+            await OnClick.InvokeAsync(args);
+        }
+    }
 
     /// <summary>
     /// Gets the HTML button type attribute value.
