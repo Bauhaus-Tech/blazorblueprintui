@@ -325,13 +325,17 @@ function rebuildChips(chipList, listbox) {
 
   for (const item of checked.slice(0, cap)) {
     const chip = prototype.cloneNode(true);
+    const labelText = item.getAttribute('data-bb-ms-search') ?? '';
     const label = chip.querySelector('[data-bb-chip-label]');
     if (label) {
-      label.textContent = item.getAttribute('data-bb-ms-search') ?? '';
+      label.textContent = labelText;
     }
     const remove = chip.querySelector('[data-bb-chip-remove]');
     if (remove) {
       remove.setAttribute('data-bb-value-key', item.getAttribute('data-bb-value-key') ?? '');
+      // Restore the accessible name the frozen C# snapshot had (the prototype clone starts without
+      // it); otherwise a screen reader announces the remove control with no name.
+      remove.setAttribute('aria-label', `Remove ${labelText}`);
     }
     chipList.insertBefore(chip, anchor);
   }
@@ -404,6 +408,17 @@ function onMsInput(e) {
 }
 
 function onMsKeydown(e) {
+  // The chip remove/clear controls are role=button spans (nested <button> is invalid), so Enter/Space
+  // don't natively activate them — dispatch a click, which the delegated click handler owns.
+  const chipControl = e.target && e.target.closest
+    ? e.target.closest('[data-bb-chip-remove], [data-bb-chip-clear]')
+    : null;
+  if (chipControl && (e.key === 'Enter' || e.key === ' ')) {
+    e.preventDefault();
+    chipControl.click();
+    return;
+  }
+
   const input = e.target;
   if (!input || !input.matches || !input.matches('[data-bb-ms-input]')) {
     return;

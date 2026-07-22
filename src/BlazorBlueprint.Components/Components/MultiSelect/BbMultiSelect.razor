@@ -25,7 +25,7 @@
                      data-bb-ms-listbox="@($"{Id}-listbox")"
                      data-bb-max-tags="@MaxDisplayTags"
                      class="@TagListClass">
-                    @foreach (var value in _initialSelectedValues.Take(MaxDisplayTags))
+                    @foreach (var value in _initialSelectedValues.Take(MaxDisplayTags > 0 ? MaxDisplayTags : int.MaxValue))
                     {
                         @ChipMarkup(GetDisplayText(value), ItemKey(value))
                     }

@@ -142,6 +142,29 @@ public class BbMultiSelectItemFreezeTests : TestContext
             () => Assert.Contains(_multiSelectModule.Invocations,
                 i => i.Identifier == "applyMultiSelectState"),
             TimeSpan.FromSeconds(3));
+
+        // Freeze proof (§1.2): C# does NOT re-render the item's data-state to "unchecked" — it emits
+        // the frozen snapshot, so the reconciliation is the JS push's job (asserted above), not a
+        // C# re-render that would clobber whatever JS holds.
+        var apple = cut.FindAll("[role='option'][data-bb-ms-search]")
+            .Single(i => i.GetAttribute("data-bb-value-key") == "apple");
+        Assert.Equal("checked", apple.GetAttribute("data-state"));
+    }
+
+    [Fact]
+    public void CollidingItemKeysFallBackToTheCsharpPath()
+    {
+        // Two options whose value keys (value.ToString()) collide — a single JS toggle couldn't be
+        // resolved to one value, so the component must NOT be JS-owned (uses the C# path instead).
+        var colliding = new[]
+        {
+            new SelectOption<string>("x", "First"),
+            new SelectOption<string>("x", "Second"),
+        };
+
+        var cut = RenderComponent<MultiSelectHost>(p => p.Add(x => x.Options, colliding));
+
+        Assert.Equal("external", cut.Find("[data-bb-multiselect]").GetAttribute("data-bb-multiselect"));
     }
 
     private sealed class CapturingNotificationService : IFloatingNotificationService

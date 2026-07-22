@@ -14,6 +14,29 @@
         </div>
     </div>
 
+    <!-- Search Form (3 filters) — mirrors the app's multi-filter search-form pattern -->
+    <section class="space-y-4">
+        <h2 class="text-2xl font-semibold">Search Form (3 filters)</h2>
+        <p class="text-sm text-muted-foreground">
+            Three MultiSelects side by side, as in a filter/search form. Type-to-filter, the checkbox
+            toggle, chips, "+N more", chip remove and clear are all JS-owned (0 round trips).
+        </p>
+
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <BbMultiSelect TValue="string" Options="languages" @bind-Values="filterLanguages"
+                        Placeholder="Languages" SearchPlaceholder="Search..." MatchTriggerWidth="true" />
+            <BbMultiSelect TValue="string" Options="technologies" @bind-Values="filterTechnologies"
+                        Placeholder="Technologies" SearchPlaceholder="Search..." MatchTriggerWidth="true" />
+            <BbMultiSelect TValue="string" Options="countries" @bind-Values="filterCountries"
+                        Placeholder="Countries" SearchPlaceholder="Search..." MatchTriggerWidth="true" />
+        </div>
+        <div class="rounded-lg border p-4 bg-muted/50 space-y-1">
+            <p class="text-sm"><span class="font-medium">Languages:</span> <span class="font-mono">@(filterLanguages?.Any() == true ? string.Join(", ", filterLanguages) : "(none)")</span></p>
+            <p class="text-sm"><span class="font-medium">Technologies:</span> <span class="font-mono">@(filterTechnologies?.Any() == true ? string.Join(", ", filterTechnologies) : "(none)")</span></p>
+            <p class="text-sm"><span class="font-medium">Countries:</span> <span class="font-mono">@(filterCountries?.Any() == true ? string.Join(", ", filterCountries) : "(none)")</span></p>
+        </div>
+    </section>
+
     <!-- Basic MultiSelect -->
     <section class="space-y-4">
         <h2 class="text-2xl font-semibold">Basic Multi Select</h2>
@@ -569,6 +592,11 @@
         InitMsScroll();
         InitMsCompScroll();
     }
+
+    // Search-form example (3 filters)
+    private IEnumerable<string>? filterLanguages;
+    private IEnumerable<string>? filterTechnologies;
+    private IEnumerable<string>? filterCountries;
 
     // Basic example
     private IEnumerable<string>? selectedLanguages;

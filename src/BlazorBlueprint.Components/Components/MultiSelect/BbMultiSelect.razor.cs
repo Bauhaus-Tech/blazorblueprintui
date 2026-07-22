@@ -381,6 +381,19 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
         // JS owns the listbox only for local (non-external) Options mode.
         _jsOwned = Options is not null && !SearchQueryChanged.HasDelegate;
 
+        // JS resolves selection by value key (value.ToString()); if those keys collide — e.g. a
+        // reference TValue with no ToString() override, where every item shares the type name — a
+        // single toggle would super-select every colliding value. Fall back to the C# path (which
+        // keys on EqualityComparer<TValue>) so the migration stays behavior-preserving.
+        if (_jsOwned && Options is not null)
+        {
+            var keys = Options.Select(o => ItemKey(o.Value)).ToList();
+            if (keys.Distinct(StringComparer.Ordinal).Count() != keys.Count)
+            {
+                _jsOwned = false;
+            }
+        }
+
         // Capture the frozen initial selection once (the source for each item's data-state marker).
         if (!_initialSelectionCaptured)
         {
@@ -1004,8 +1017,11 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
         "border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/80",
         TagBadgeClass);
 
-    /// <summary>The frozen initial "+N more" overflow count for the JS-owned chips.</summary>
-    private int InitialOverflow => Math.Max(0, _initialSelectedValues.Count - MaxDisplayTags);
+    /// <summary>
+    /// The frozen initial "+N more" overflow count for the JS-owned chips. A non-positive
+    /// MaxDisplayTags means "no cap" (show all, no overflow), matching the JS chipOverflowCount.
+    /// </summary>
+    private int InitialOverflow => MaxDisplayTags > 0 ? Math.Max(0, _initialSelectedValues.Count - MaxDisplayTags) : 0;
 
     /// <summary>
     /// Gets the CSS class for the dropdown item.
