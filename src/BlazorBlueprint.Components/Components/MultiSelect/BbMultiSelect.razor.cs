@@ -852,7 +852,9 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
     /// Uses data-state attribute from Checkbox primitive for checked/unchecked/indeterminate styling.
     /// </summary>
     internal static string CheckboxCssClass =>
-        "h-4 w-4 shrink-0 rounded-sm border border-primary flex items-center justify-center " +
+        // `group` so the always-rendered check/minus icons can CSS-key their visibility on this
+        // checkbox's data-state (P4a §1.5.2) instead of a C# @if that would recreate the node.
+        "group h-4 w-4 shrink-0 rounded-sm border border-primary flex items-center justify-center " +
         "focus-visible:outline-none " +
         "disabled:cursor-not-allowed disabled:opacity-50 " +
         "data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground " +

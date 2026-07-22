@@ -8,6 +8,24 @@
 let multiSelectStates = new Map();
 
 /**
+ * Pure select-all tri-state over the visible (filtered) item set, mirroring C#'s GetSelectAllState:
+ * none when nothing visible is checked, all when every visible item is checked, else indeterminate.
+ * Node-tested; the DOM-side select-all wiring (P4a) reads visible+checked counts and calls this.
+ * @param {number} visibleCount - Number of visible, enabled items.
+ * @param {number} checkedCount - How many of those are checked.
+ * @returns {'none'|'all'|'indeterminate'}
+ */
+export function selectAllState(visibleCount, checkedCount) {
+  if (visibleCount <= 0 || checkedCount <= 0) {
+    return 'none';
+  }
+  if (checkedCount >= visibleCount) {
+    return 'all';
+  }
+  return 'indeterminate';
+}
+
+/**
  * Sets up keyboard event interception for a multiselect input element
  * @param {HTMLElement} inputElement - The input element to attach the handler to
  * @param {DotNetObject} dotNetRef - Reference to the Blazor component
