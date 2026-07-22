@@ -260,6 +260,24 @@
         if (kind == "openChanged")
         {
             var open = payload == "true";
+            if (open)
+            {
+                // Pre-warm the manager module import now (the open was JS-initiated, so the bridge
+                // hasn't imported it yet). Otherwise the FIRST close — a C#-originated bridge call —
+                // pays a full import round trip before closePortalById lands, letting the C# and JS
+                // close animations diverge on a real circuit (the first-open-only flicker). Fire-and-
+                // forget; failures self-heal on the next interaction.
+                _ = InvokeAsync(async () =>
+                {
+                    try
+                    {
+                        await GetManagerModuleAsync();
+                    }
+                    catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException or ObjectDisposedException)
+                    {
+                    }
+                });
+            }
             _ = InvokeAsync(async () =>
             {
                 _jsOpenState = open;

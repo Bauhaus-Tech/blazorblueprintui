@@ -40,6 +40,10 @@ public class BbDatePickerTests : TestContext
         // scope to the outer w-[280px] trigger.)
         var portalId = cut.Find("button[class*='280px']").GetAttribute("data-bb-trigger")!;
 
+        // Open/close are driven by the openChanged notify (the JS engine's channel) — the content
+        // data-state is frozen (JS-owned), so there is no DOM open/closed signal in bUnit. The
+        // calendar days are always mounted (ForceMount), so their presence tracks the visible month,
+        // which the reset-on-open must restore to the selected date.
         cut.InvokeAsync(() => _notifications.FireNotify(portalId, "openChanged", "true"));
         cut.WaitForAssertion(
             () => Assert.NotEmpty(cut.FindAll("[id$='-day-20260715']")), WaitTimeout);
@@ -49,10 +53,8 @@ public class BbDatePickerTests : TestContext
         cut.WaitForAssertion(
             () => Assert.Empty(cut.FindAll("[id$='-day-20260715']")), WaitTimeout);
 
-        // Close via Escape on the popover content, then reopen.
-        cut.Find("div[data-side]").KeyDown(key: "Escape");
-        cut.WaitForAssertion(
-            () => Assert.Empty(cut.FindAll("div[data-side][data-state=open]")), WaitTimeout);
+        // Close, then reopen — the reset-on-open fires only on a false→true transition.
+        cut.InvokeAsync(() => _notifications.FireNotify(portalId, "openChanged", "false"));
         cut.InvokeAsync(() => _notifications.FireNotify(portalId, "openChanged", "true"));
 
         // The @key bump recreated the calendar with the month reset to the selected date.

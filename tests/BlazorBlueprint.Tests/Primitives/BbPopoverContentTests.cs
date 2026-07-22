@@ -58,13 +58,14 @@ public class BbPopoverContentTests : TestContext
     }
 
     [Fact]
-    public void BlobDeclaresPopoverKindOpenOnlyTriggerAndClickOutside()
+    public void BlobDeclaresPopoverKindToggleTriggerAndClickOutside()
     {
         var (cut, context) = RenderPopover();
 
         var blob = Blob(cut);
         Assert.Equal("popover", blob.GetProperty("kind").GetString());
-        Assert.Equal("open-only", blob.GetProperty("trigger").GetString());
+        // Toggle: a JS-owned trigger click while open closes it (restores close-on-trigger-click).
+        Assert.Equal("toggle", blob.GetProperty("trigger").GetString());
         Assert.Equal(context.TriggerId, blob.GetProperty("triggerId").GetString());
 
         var behaviors = blob.GetProperty("behaviors");
@@ -81,6 +82,22 @@ public class BbPopoverContentTests : TestContext
         var (cut, _) = RenderPopover(closeOnClickOutside: false);
 
         Assert.False(Blob(cut).GetProperty("behaviors").GetProperty("clickOutside").GetBoolean());
+    }
+
+    [Fact]
+    public void ContentDataStateIsFrozenClosedEvenWhenContextOpen()
+    {
+        var (cut, context) = RenderPopover();
+
+        cut.InvokeAsync(() => context.Open(new ElementReference("trigger-el")));
+        cut.WaitForAssertion(() => Assert.True(context.IsOpen), WaitTimeout);
+
+        // The content data-state is FROZEN "closed" (§1.2/§2.9): JS owns it on open/close, and the
+        // enter/exit animate classes key on it. C# rendering the live Context.IsOpen here would
+        // double-write the attribute and fire the animation out of sync with JS on a real circuit —
+        // the open/close flicker. So even with the context open, C# still emits "closed".
+        var content = cut.Find("[data-side]");
+        Assert.Equal("closed", content.GetAttribute("data-state"));
     }
 
     [Fact]

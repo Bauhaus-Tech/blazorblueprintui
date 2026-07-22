@@ -177,12 +177,17 @@
 
     protected override void OnParametersSet()
     {
-        // Popover trigger is open-only (never closes from the trigger); Escape stays C# and
-        // flows focus-restore through the bridge, so it is not a JS-wired escape behavior.
+        // Trigger is toggle: a JS-owned trigger click toggles open/closed (the delegated engine reads
+        // this; a click while open closes with focus staying on the trigger). This restores the
+        // close-on-trigger-click a user expects — the old open-only relied on the deleted
+        // pointer-events guard to fall through to click-outside. The still-C# non-AsChild trigger
+        // (Combobox/MultiSelect, until P6) is unaffected: it never reads this and keeps its own
+        // open-only C# HandleClick. Escape stays a Blazor @onkeydown that flows focus-restore through
+        // the bridge, so it is not a JS-wired escape behavior.
         _floatingConfig = new FloatingConfig
         {
             Kind = FloatingKind,
-            Trigger = "open-only",
+            Trigger = "toggle",
             ClickOutside = CloseOnClickOutside,
         };
     }
@@ -236,12 +241,18 @@
 
     private RenderFragment RenderPopoverContent() => __builder =>
     {
+        @* data-state is FROZEN "closed" (PLAN-JS-0-RTT.md §1.2/§2.9): JS owns it on open/close via the
+           reveal/conceal strategy, and the enter/exit animate classes key on it. C# rendering a live
+           Context.IsOpen value here would double-write the attribute and, on a real circuit, fire the
+           animate-in/out out of sync with the JS write → the visible open/close flicker. Frozen so
+           Blazor's diff no-ops and only JS drives the animation. data-side is likewise JS-owned
+           (constant here; the frozen portal never fires OnPlacementChanged). *@
         <div id="@Context.ContentId"
              role="@Role"
              tabindex="-1"
              @onkeydown="HandleKeyDown"
              @attributes="AdditionalAttributes"
-             data-state="@(Context.IsOpen ? "open" : "closed")"
+             data-state="closed"
              data-side="@_actualPlacement">
             @ChildContent
         </div>
