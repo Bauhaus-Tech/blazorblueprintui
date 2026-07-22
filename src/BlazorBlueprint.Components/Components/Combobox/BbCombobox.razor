@@ -35,12 +35,12 @@
                 </svg>
             </BbPopoverTrigger>
             <BbPopoverContent Side="@PopoverSide.Bottom" Align="@PopoverAlign.Start" MatchTriggerWidth="@MatchTriggerWidth" Class="@(MatchTriggerWidth ? "!p-0" : $"{PopoverWidth} !p-0")"
-                              FloatingKind="@(Options is not null ? "combobox" : "popover")"
+                              FloatingKind="@(_jsOwnedSelection ? "combobox" : "popover")"
                               OnValueNotified="@HandleValueNotified"
                               OnPortalIdReady="@(id => _portalId = id)">
                 @* Re-cascade through the portal so ComboboxItem can resolve the CascadingParameter *@
                 <CascadingValue Value="this" IsFixed="true">
-                <BbCommand SearchQuery="@SearchQuery" SearchQueryChanged="@HandleSearchQueryChanged" FilterFunction="@_filterFunction" JsSelection="@(Options is not null)">
+                <BbCommand SearchQuery="@SearchQuery" SearchQueryChanged="@HandleSearchQueryChanged" FilterFunction="@_filterFunction" JsSelection="@_jsOwnedSelection">
                     @* data-autofocus → portal.js focuses the input JS-side on reveal (zero interop) *@
                     <BbCommandInput Placeholder="@EffectiveSearchPlaceholder" data-autofocus="true" />
                     <BbCommandList OnLoadMore="@OnLoadMore" IsLoading="@IsLoading" EndOfListMessage="@EndOfListMessage">
@@ -52,36 +52,65 @@
                                 @foreach (var option in Options)
                                 {
                                     var displayText = option.Text;
-                                    @* JS-owned selection markers (P3b): value key (C# resolves it on
-                                       the notify), display label (JS writes it into the trigger), and
-                                       the FROZEN initial-selected snapshot — never live Value, so C#
-                                       re-renders emit a constant and never clobber what JS wrote. The
-                                       downward push reconciles programmatic Value changes. *@
-                                    var itemAttributes = new Dictionary<string, object>
+                                    if (_jsOwnedSelection)
                                     {
-                                        ["data-bb-value-key"] = ItemKey(optionIndex),
-                                        ["data-bb-label"] = displayText,
-                                        ["data-bb-selected"] = EqualityComparer<TValue>.Default.Equals(option.Value, _initialValue) ? "true" : "false",
-                                    };
-                                    optionIndex++;
+                                        @* JS-owned selection markers (P3b): value key (C# resolves it
+                                           on the notify), display label (JS writes it into the
+                                           trigger), and the FROZEN initial-selected snapshot — never
+                                           live Value, so C# re-renders emit a constant and never
+                                           clobber what JS wrote. The downward push reconciles
+                                           programmatic Value changes. *@
+                                        var itemAttributes = new Dictionary<string, object>
+                                        {
+                                            ["data-bb-value-key"] = ItemKey(optionIndex),
+                                            ["data-bb-label"] = displayText,
+                                            ["data-bb-selected"] = EqualityComparer<TValue>.Default.Equals(option.Value, _initialValue) ? "true" : "false",
+                                        };
 
-                                    <BbCommandItem Value="@option.Value?.ToString()" OnSelect="@(() => HandleSelect(option))" SearchText="@displayText"
-                                                   Class="group" AdditionalAttributes="itemAttributes">
-                                        @displayText
-                                        @* Always rendered; visibility CSS-keyed on the JS-owned data-bb-selected (frozen class list). *@
-                                        <svg xmlns="http://www.w3.org/2000/svg"
-                                             width="16"
-                                             height="16"
-                                             viewBox="0 0 24 24"
-                                             fill="none"
-                                             stroke="currentColor"
-                                             stroke-width="2"
-                                             stroke-linecap="round"
-                                             stroke-linejoin="round"
-                                             class="ml-auto h-4 w-4 shrink-0 opacity-0 group-data-[bb-selected=true]:opacity-100">
-                                            <path d="M20 6 9 17l-5-5" />
-                                        </svg>
-                                    </BbCommandItem>
+                                        <BbCommandItem Value="@option.Value?.ToString()" OnSelect="@(() => HandleSelect(option))" SearchText="@displayText"
+                                                       Class="group" AdditionalAttributes="itemAttributes">
+                                            @displayText
+                                            @* Always rendered; visibility CSS-keyed on the JS-owned data-bb-selected (frozen class list). *@
+                                            <svg xmlns="http://www.w3.org/2000/svg"
+                                                 width="16"
+                                                 height="16"
+                                                 viewBox="0 0 24 24"
+                                                 fill="none"
+                                                 stroke="currentColor"
+                                                 stroke-width="2"
+                                                 stroke-linecap="round"
+                                                 stroke-linejoin="round"
+                                                 class="ml-auto h-4 w-4 shrink-0 opacity-0 group-data-[bb-selected=true]:opacity-100">
+                                                <path d="M20 6 9 17l-5-5" />
+                                            </svg>
+                                        </BbCommandItem>
+                                    }
+                                    else
+                                    {
+                                        @* External-search mode: selection stays C#-owned end to end
+                                           (the JS engine must not also own it, §294). Live checkmark
+                                           computed from Value; no JS markers so the engine falls
+                                           through to the C# @onclick. *@
+                                        var selected = IsSelected(option);
+
+                                        <BbCommandItem Value="@option.Value?.ToString()" OnSelect="@(() => HandleSelect(option))" SearchText="@displayText">
+                                            @displayText
+                                            <svg xmlns="http://www.w3.org/2000/svg"
+                                                 width="16"
+                                                 height="16"
+                                                 viewBox="0 0 24 24"
+                                                 fill="none"
+                                                 stroke="currentColor"
+                                                 stroke-width="2"
+                                                 stroke-linecap="round"
+                                                 stroke-linejoin="round"
+                                                 class="@($"ml-auto h-4 w-4 shrink-0 {(selected ? "opacity-100" : "opacity-0")}")"
+                                                 aria-label="@(selected ? "Selected" : "")">
+                                                <path d="M20 6 9 17l-5-5" />
+                                            </svg>
+                                        </BbCommandItem>
+                                    }
+                                    optionIndex++;
                                 }
                             </BbCommandGroup>
                         }

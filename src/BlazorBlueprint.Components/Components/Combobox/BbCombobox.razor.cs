@@ -63,6 +63,11 @@ public partial class BbCombobox<TValue> : ComponentBase, IAsyncDisposable
     // (§298). JS owns the marker after mount; C# never re-renders it from live Value.
     private bool _initialValueCaptured;
     private TValue? _initialValue;
+    // Whether selection is JS-owned: Options mode AND local filtering. External-search Combobox
+    // (SearchQueryChanged wired → PassthroughFilter) keeps the C#-owned selection path end to end,
+    // so JS must NOT also own it — otherwise a click fires both paths (double selection + checkmark
+    // clobber). Mirrors the plan's rule that the JS listeners skip external mode (§294).
+    private bool _jsOwnedSelection;
     // Value-comparison echo-guard for the downward push (§2.7): what JS currently reflects. A notify
     // sets it (JS already applied the change); any other divergence pushes down to JS exactly once.
     private TValue? _lastReflectedValue;
@@ -361,6 +366,9 @@ public partial class BbCombobox<TValue> : ComponentBase, IAsyncDisposable
         // bypass the Command's internal text filter to avoid double-filtering and race conditions.
         _filterFunction = SearchQueryChanged.HasDelegate ? PassthroughFilter : null;
 
+        // JS owns selection only for local (non-external) Options mode.
+        _jsOwnedSelection = Options is not null && !SearchQueryChanged.HasDelegate;
+
         if (CascadedEditContext != null && ValueExpression != null)
         {
             _editContext = CascadedEditContext;
@@ -520,7 +528,7 @@ public partial class BbCombobox<TValue> : ComponentBase, IAsyncDisposable
     /// </summary>
     private async Task MaybePushValueStateAsync()
     {
-        if (_applyingNotification || _portalId == null || Options is null)
+        if (!_jsOwnedSelection || _applyingNotification || _portalId == null)
         {
             return;
         }

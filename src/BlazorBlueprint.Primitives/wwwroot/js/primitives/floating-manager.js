@@ -421,9 +421,10 @@ function onDocumentMouseover(e) {
   if (!option) {
     return;
   }
-  // JS-mode Command options own their hover highlight in command-filter.js (single owner, and it
-  // also serves bare Commands with no portal) — don't double-write data-focused here.
-  if (option.closest('[data-bb-command="js"]')) {
+  // Command options never take their hover highlight from here: JS-mode commands own it in
+  // command-filter.js (single owner, also serving bare Commands with no portal), and external
+  // commands own it in C# (HandleMouseEnter). Skipping both avoids a double data-focused write.
+  if (option.closest('[data-bb-command]')) {
     return;
   }
   const wrapper = option.closest('[data-portal-content]');
@@ -456,6 +457,12 @@ function handleOptionClick(option) {
     return false;
   }
   const config = openPortals.get(wrapper.id);
+
+  // An option inside an external-filtered command keeps C#-owned selection end to end (§294) —
+  // never JS-select it, or a click would fire both the engine and the C# @onclick.
+  if (option.closest('[data-bb-command="external"]')) {
+    return false;
+  }
 
   if (config.kind === 'select') {
     if (!optionIsDisabled(option)) {

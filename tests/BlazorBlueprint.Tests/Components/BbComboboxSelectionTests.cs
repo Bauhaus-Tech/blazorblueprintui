@@ -19,13 +19,17 @@ namespace BlazorBlueprint.Tests.Components;
 /// </summary>
 public class BbComboboxSelectionTests : TestContext
 {
+    private const string ManagerModulePath = "./_content/BlazorBlueprint.Primitives/js/primitives/floating-manager.js";
+    private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(3);
+
     private readonly CapturingNotificationService _notifications = new();
+    private readonly BunitJSModuleInterop _manager;
 
     public BbComboboxSelectionTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
-        JSInterop.SetupModule("./_content/BlazorBlueprint.Primitives/js/primitives/floating-manager.js")
-            .Mode = JSRuntimeMode.Loose;
+        _manager = JSInterop.SetupModule(ManagerModulePath);
+        _manager.Mode = JSRuntimeMode.Loose;
         Services.AddBlazorBlueprintComponents();
         Services.AddScoped<IFloatingNotificationService>(_ => _notifications);
     }
@@ -105,6 +109,77 @@ public class BbComboboxSelectionTests : TestContext
         Assert.Equal("true", cut.Find("[data-bb-combobox-value]").GetAttribute("data-bb-placeholder-shown"));
     }
 
+    [Fact]
+    public void ExternalSearchModeKeepsSelectionCsharpOwned()
+    {
+        // MAJOR-1 regression fence: Options + SearchQueryChanged (external search) must NOT be
+        // JS-owned selection — otherwise a click fires both the JS engine and the C# @onclick
+        // (double selection + checkmark clobber). The command root advertises "external", options
+        // carry NO JS value key, and the checkmark is C#-computed (opacity differs by selection).
+        var cut = RenderComponent<ComboboxHost>(p => p
+            .Add(x => x.Value, "apple")
+            .Add(x => x.Options, Fruits)
+            .Add(x => x.External, true));
+
+        Assert.Equal("external", cut.Find("[data-bb-command]").GetAttribute("data-bb-command"));
+
+        var options = cut.FindAll("[role='option']");
+        Assert.All(options, o => Assert.Null(o.GetAttribute("data-bb-value-key")));
+
+        // C#-computed checkmark: the selected item shows opacity-100, the other opacity-0.
+        var appleCheck = options.Single(o => o.QuerySelector("svg")!.GetAttribute("aria-label") == "Selected");
+        Assert.Contains("opacity-100", appleCheck.QuerySelector("svg")!.GetAttribute("class") ?? "");
+        Assert.Equal(1, options.Count(o => (o.QuerySelector("svg")!.GetAttribute("class") ?? "").Contains("opacity-100")));
+    }
+
+    [Fact]
+    public void JsValueNotifyMirrorsSelectionAndClearsOnNull()
+    {
+        string? bound = "apple";
+        var cut = RenderComponent<ComboboxHost>(p => p
+            .Add(x => x.Value, "apple")
+            .Add(x => x.Options, Fruits)
+            .Add(x => x.OnValueChanged, v => bound = v));
+
+        var portalId = _notifications.PopoverPortalId;
+        var bananaKey = cut.FindAll("[role='option']")
+            .Single(o => o.GetAttribute("data-bb-label") == "Banana").GetAttribute("data-bb-value-key");
+
+        // JS selected Banana → mirror into Value.
+        cut.InvokeAsync(() => _notifications.FireNotify(portalId, "valueChanged", bananaKey));
+        cut.WaitForAssertion(() => Assert.Equal("banana", bound), WaitTimeout);
+        // The mirror must not push back to JS (echo-guard).
+        Assert.DoesNotContain(_manager.Invocations, i => i.Identifier == "applyValueState");
+
+        // JS re-clicked the selected item (toggle) → null clears to placeholder/default.
+        cut.InvokeAsync(() => _notifications.FireNotify(portalId, "valueChanged", null));
+        cut.WaitForAssertion(() => Assert.Null(bound), WaitTimeout);
+    }
+
+    [Fact]
+    public void ExternalValueChangePushesDownToJs()
+    {
+        var cut = RenderComponent<ComboboxHost>(p => p
+            .Add(x => x.Value, "apple")
+            .Add(x => x.Options, Fruits)
+            .Add(x => x.OnValueChanged, _ => { }));
+
+        var portalId = _notifications.PopoverPortalId;
+        var bananaKey = cut.FindAll("[role='option']")
+            .Single(o => o.GetAttribute("data-bb-label") == "Banana").GetAttribute("data-bb-value-key");
+
+        // A programmatic/parameter value change (not a JS notify) reconciles JS once.
+        cut.SetParametersAndRender(p => p.Add(x => x.Value, "banana"));
+
+        cut.WaitForAssertion(
+            () => Assert.Contains(_manager.Invocations,
+                i => i.Identifier == "applyValueState"
+                    && (string?)i.Arguments[0] == portalId
+                    && (string?)i.Arguments[1] == bananaKey
+                    && (string?)i.Arguments[2] == "Banana"),
+            WaitTimeout);
+    }
+
     private sealed class CapturingNotificationService : IFloatingNotificationService
     {
         private readonly Dictionary<string, Action<string, string?>> _handlers = new(StringComparer.Ordinal);
@@ -112,6 +187,16 @@ public class BbComboboxSelectionTests : TestContext
         public void Register(string portalId, Action<string, string?> handler) => _handlers[portalId] = handler;
 
         public void Unregister(string portalId) => _handlers.Remove(portalId);
+
+        public void FireNotify(string portalId, string kind, string? payload)
+        {
+            if (_handlers.TryGetValue(portalId, out var handler))
+            {
+                handler(kind, payload);
+            }
+        }
+
+        public string PopoverPortalId => _handlers.Keys.Single(k => k.StartsWith("popover-portal-", StringComparison.Ordinal));
 
         public Task InitializeAsync() => Task.CompletedTask;
     }
@@ -124,6 +209,12 @@ public class BbComboboxSelectionTests : TestContext
         [Parameter]
         public SelectOption<string>[] Options { get; set; } = [];
 
+        [Parameter]
+        public bool External { get; set; }
+
+        [Parameter]
+        public Action<string?>? OnValueChanged { get; set; }
+
         protected override void BuildRenderTree(RenderTreeBuilder builder)
         {
             builder.OpenComponent<BbOverlayPortalHost>(0);
@@ -132,9 +223,18 @@ public class BbComboboxSelectionTests : TestContext
             builder.OpenComponent<BbCombobox<string>>(1);
             builder.AddComponentParameter(2, "Value", Value);
             builder.AddComponentParameter(3, "ValueChanged",
-                EventCallback.Factory.Create<string?>(this, v => Value = v));
+                EventCallback.Factory.Create<string?>(this, v =>
+                {
+                    Value = v;
+                    OnValueChanged?.Invoke(v);
+                }));
             builder.AddComponentParameter(4, "Options", (IEnumerable<SelectOption<string>>)Options);
             builder.AddComponentParameter(5, "Placeholder", "Select fruit...");
+            if (External)
+            {
+                builder.AddComponentParameter(6, "SearchQueryChanged",
+                    EventCallback.Factory.Create<string>(this, _ => { }));
+            }
             builder.CloseComponent();
         }
     }
