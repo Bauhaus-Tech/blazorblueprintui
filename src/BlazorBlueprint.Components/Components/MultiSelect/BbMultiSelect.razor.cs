@@ -250,6 +250,7 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
     // data-state. C# emits these constants forever so Blazor's diff no-ops and never clobbers what JS
     // toggled; JS owns the live markers, and the value notify keeps C# Values in sync (§1.2).
     private HashSet<string> _initialSelectedKeys = new(StringComparer.Ordinal);
+    private List<TValue> _initialSelectedValues = new();
     private bool _initialSelectionCaptured;
     private bool _engineImported;
     private string? _portalId;
@@ -384,7 +385,8 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
         if (!_initialSelectionCaptured)
         {
             _initialSelectionCaptured = true;
-            _initialSelectedKeys = new HashSet<string>(SelectedValues.Select(ItemKey), StringComparer.Ordinal);
+            _initialSelectedValues = SelectedValues;
+            _initialSelectedKeys = new HashSet<string>(_initialSelectedValues.Select(ItemKey), StringComparer.Ordinal);
             _lastReflectedKeys = new HashSet<string>(_initialSelectedKeys, StringComparer.Ordinal);
         }
 
@@ -991,6 +993,19 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
     /// </summary>
     private static string TagRemoveButtonCssClass =>
         "ml-0.5 rounded-full outline-none hover:bg-secondary-foreground/20";
+
+    /// <summary>
+    /// The chip badge class for JS-owned mode (P4b). Replicates the Secondary BbBadge output so the
+    /// clone template and the frozen C# snapshot are structurally identical (the documented template
+    /// duplication trade-off).
+    /// </summary>
+    private string ChipBadgeClass => ClassNames.cn(
+        "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold",
+        "border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/80",
+        TagBadgeClass);
+
+    /// <summary>The frozen initial "+N more" overflow count for the JS-owned chips.</summary>
+    private int InitialOverflow => Math.Max(0, _initialSelectedValues.Count - MaxDisplayTags);
 
     /// <summary>
     /// Gets the CSS class for the dropdown item.

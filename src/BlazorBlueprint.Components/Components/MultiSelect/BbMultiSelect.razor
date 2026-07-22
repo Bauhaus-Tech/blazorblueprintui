@@ -14,6 +14,49 @@
                         aria-describedby="@AriaDescribedBy"
                         disabled="@Disabled"
                         class="@TriggerCssClass">
+            @if (_jsOwned)
+            {
+                @* JS-owned chips (P4b): a frozen initial snapshot + a hidden clone prototype; the
+                   delegated engine owns the chip list, "+N more", placeholder and clear-button
+                   visibility from first interaction. C# emits the frozen snapshot forever, so its
+                   re-renders diff-no-op and never clobber what JS wrote. *@
+                <div id="@($"{Id}-chips")"
+                     data-bb-chip-list
+                     data-bb-ms-listbox="@($"{Id}-listbox")"
+                     data-bb-max-tags="@MaxDisplayTags"
+                     class="@TagListClass">
+                    @foreach (var value in _initialSelectedValues.Take(MaxDisplayTags))
+                    {
+                        @ChipMarkup(GetDisplayText(value), ItemKey(value))
+                    }
+                    @if (!SingleLine)
+                    {
+                        <span data-bb-chip-overflow class="text-xs text-muted-foreground" hidden="@(InitialOverflow == 0)">+@InitialOverflow more</span>
+                    }
+                    <span data-bb-chip-placeholder class="text-muted-foreground" hidden="@(_initialSelectedValues.Count > 0)">@EffectivePlaceholder</span>
+                    <div data-bb-chip-template hidden aria-hidden="true">
+                        @ChipMarkup(null, null)
+                    </div>
+                </div>
+                <div class="flex shrink-0 items-center gap-1 ml-2">
+                    @if (SingleLine)
+                    {
+                        <span data-bb-chip-overflow class="shrink-0 whitespace-nowrap text-xs text-muted-foreground" hidden="@(InitialOverflow == 0)">+@InitialOverflow more</span>
+                    }
+                    <span role="button"
+                          tabindex="0"
+                          data-bb-chip-clear
+                          data-bb-ms-listbox="@($"{Id}-listbox")"
+                          hidden="@(_initialSelectedValues.Count == 0)"
+                          class="rounded-sm opacity-70 hover:opacity-100 focus:outline-none"
+                          aria-label="@Localizer["MultiSelect.Clear"]">
+                        <LucideIcon Name="x" Size="14" Class="h-3.5 w-3.5" />
+                    </span>
+                    <LucideIcon Name="chevron-down" Size="16" Class="h-4 w-4 shrink-0 opacity-50" />
+                </div>
+            }
+            else
+            {
             <div class="@TagListClass">
                 @if (HasSelectedItems)
                 {
@@ -59,6 +102,7 @@
                 }
                 <LucideIcon Name="chevron-down" Size="16" Class="h-4 w-4 shrink-0 opacity-50" />
             </div>
+            }
         </BbPopoverTrigger>
 
         <BbPopoverContent Side="@PopoverSide.Bottom"
@@ -117,7 +161,7 @@
 
             @* Items list section *@
             <div id="@($"{Id}-listbox")" @ref="_listboxScrollRef" @onscroll="HandleListboxScroll" role="listbox" aria-multiselectable="true"
-                 data-bb-multiselect="@(_jsOwned ? "js" : "external")" class="max-h-[300px] overflow-y-auto p-1">
+                 data-bb-multiselect="@(_jsOwned ? "js" : "external")" data-bb-ms-chips="@(_jsOwned ? $"{Id}-chips" : null)" class="max-h-[300px] overflow-y-auto p-1">
                 @if (_jsOwned)
                 {
                     @* JS-owned Options-mode listbox (P4a): all options always rendered; JS filters via
@@ -282,3 +326,25 @@
     </BbPopover>
 </div>
 </CascadingValue>
+
+@code {
+    // Shared chip markup for the JS-owned trigger (P4b): rendered once per initial value (frozen
+    // snapshot) AND as the hidden clone prototype, so the two are structurally identical by
+    // construction. A null label/key produces the empty prototype the engine clones per selection.
+    private RenderFragment ChipMarkup(string? label, string? key) => __builder =>
+    {
+        @* role=button span, not a <button> — the chip lives inside the trigger <button>, and nested
+           buttons are invalid HTML (AngleSharp/browsers reparent them). JS handles the click. *@
+        <span data-bb-chip class="@ChipBadgeClass">
+            <span data-bb-chip-label>@label</span>
+            <span role="button"
+                  tabindex="0"
+                  data-bb-chip-remove
+                  data-bb-value-key="@key"
+                  class="@TagRemoveButtonCssClass"
+                  aria-label="@(label is null ? null : $"Remove {label}")">
+                <LucideIcon Name="x" Size="12" Class="h-3 w-3" />
+            </span>
+        </span>
+    };
+}

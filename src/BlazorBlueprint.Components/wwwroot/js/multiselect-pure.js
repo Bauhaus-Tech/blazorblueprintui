@@ -18,3 +18,17 @@ export function selectAllState(visibleCount, checkedCount) {
   }
   return 'indeterminate';
 }
+
+/**
+ * How many selected chips overflow past MaxDisplayTags (the "+N more" count). Mirrors C#'s
+ * OverflowCount = Math.Max(0, Selected - MaxDisplayTags). A non-positive max means no cap.
+ * @param {number} total - Total selected values.
+ * @param {number} maxTags - Maximum chips to display before overflow.
+ * @returns {number} The overflow count (0 when nothing overflows).
+ */
+export function chipOverflowCount(total, maxTags) {
+  if (!Number.isFinite(maxTags) || maxTags <= 0) {
+    return 0;
+  }
+  return Math.max(0, total - maxTags);
+}

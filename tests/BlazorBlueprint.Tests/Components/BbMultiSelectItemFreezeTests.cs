@@ -102,6 +102,32 @@ public class BbMultiSelectItemFreezeTests : TestContext
     }
 
     [Fact]
+    public void ChipsRenderFrozenSnapshotAndCloneTemplateWithMatchingStructure()
+    {
+        var cut = RenderComponent<MultiSelectHost>(p => p
+            .Add(x => x.Values, AppleSelected)
+            .Add(x => x.Options, Fruits));
+
+        var chipList = cut.Find("[data-bb-chip-list]");
+        Assert.False(string.IsNullOrEmpty(chipList.GetAttribute("data-bb-ms-listbox")));
+        Assert.Equal("3", chipList.GetAttribute("data-bb-max-tags"));
+
+        // The clone prototype (hidden) and the frozen snapshot chip must be structurally identical —
+        // same badge class — so JS clones produce the same chip C# rendered.
+        var prototype = cut.Find("[data-bb-chip-template] [data-bb-chip]");
+        var frozenChip = chipList.Children.Single(c => c.HasAttribute("data-bb-chip"));
+        Assert.Equal(prototype.GetAttribute("class"), frozenChip.GetAttribute("class"));
+
+        // The frozen chip reflects the initial selection; its remove button carries the value key.
+        Assert.Equal("Apple", frozenChip.QuerySelector("[data-bb-chip-label]")!.TextContent.Trim());
+        Assert.Equal("apple", frozenChip.QuerySelector("[data-bb-chip-remove]")!.GetAttribute("data-bb-value-key"));
+
+        // Placeholder hidden (selection present); clear button visible; JS owns them thereafter.
+        Assert.True(cut.Find("[data-bb-chip-placeholder]").HasAttribute("hidden"));
+        Assert.False(cut.Find("[data-bb-chip-clear]").HasAttribute("hidden"));
+    }
+
+    [Fact]
     public void ExternalValuesChangeReconcilesJsCheckboxesViaDownwardPush()
     {
         var cut = RenderComponent<MultiSelectHost>(p => p

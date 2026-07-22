@@ -15,7 +15,7 @@
 import { matchesQuery, nextNavigableIndex } from '../../BlazorBlueprint.Primitives/js/primitives/command-filter.js';
 import { getEnabledOptions, setFocusedOption } from '../../BlazorBlueprint.Primitives/js/primitives/select.js';
 import { notifyPortal, closePortalById } from '../../BlazorBlueprint.Primitives/js/primitives/floating-manager.js';
-import { selectAllState } from './multiselect-pure.js';
+import { selectAllState, chipOverflowCount } from './multiselect-pure.js';
 
 let multiSelectStates = new Map();
 
@@ -291,6 +291,77 @@ function msNotify(root) {
   }
 }
 
+// ── Chips (P4b): the trigger's chip list is JS-owned via template cloning ──
+
+function msChipsFor(root) {
+  const id = root.getAttribute('data-bb-ms-chips');
+  return id ? document.getElementById(id) : null;
+}
+
+function msListboxForChips(chipList) {
+  const id = chipList.getAttribute('data-bb-ms-listbox');
+  return id ? document.getElementById(id) : null;
+}
+
+// Rebuilds the chip list from the listbox's checked items: clone the prototype per value, apply the
+// MaxDisplayTags overflow, and toggle the placeholder / "+N more" / clear-button visibility. The C#
+// trigger renders a frozen initial snapshot (constant), so its re-renders diff-no-op and never
+// clobber these JS-owned children.
+function rebuildChips(chipList, listbox) {
+  const prototype = chipList.querySelector('[data-bb-chip-template] [data-bb-chip]');
+  if (!prototype) {
+    return;
+  }
+  const checked = msItems(listbox).filter(msIsChecked);
+  const maxTags = parseInt(chipList.getAttribute('data-bb-max-tags') || '3', 10);
+  const cap = Number.isFinite(maxTags) && maxTags > 0 ? maxTags : checked.length;
+
+  // Remove only the rendered chips (direct children); the prototype is a grandchild, untouched.
+  chipList.querySelectorAll(':scope > [data-bb-chip]').forEach((c) => c.remove());
+
+  const placeholder = chipList.querySelector('[data-bb-chip-placeholder]');
+  const inlineOverflow = chipList.querySelector(':scope > [data-bb-chip-overflow]');
+  const anchor = inlineOverflow ?? placeholder ?? null;
+
+  for (const item of checked.slice(0, cap)) {
+    const chip = prototype.cloneNode(true);
+    const label = chip.querySelector('[data-bb-chip-label]');
+    if (label) {
+      label.textContent = item.getAttribute('data-bb-ms-search') ?? '';
+    }
+    const remove = chip.querySelector('[data-bb-chip-remove]');
+    if (remove) {
+      remove.setAttribute('data-bb-value-key', item.getAttribute('data-bb-value-key') ?? '');
+    }
+    chipList.insertBefore(chip, anchor);
+  }
+
+  const overflow = chipOverflowCount(checked.length, maxTags);
+  if (placeholder) {
+    placeholder.toggleAttribute('hidden', checked.length > 0);
+  }
+
+  // The "+N more" span and clear button live in the trigger (the chip list's parent), whether inline
+  // (wrap mode) or pinned (single-line) — one of each.
+  const trigger = chipList.parentElement;
+  const overflowSpan = trigger ? trigger.querySelector('[data-bb-chip-overflow]') : null;
+  if (overflowSpan) {
+    overflowSpan.textContent = `+${overflow} more`;
+    overflowSpan.toggleAttribute('hidden', overflow <= 0);
+  }
+  const clearButton = trigger ? trigger.querySelector('[data-bb-chip-clear]') : null;
+  if (clearButton) {
+    clearButton.toggleAttribute('hidden', checked.length === 0);
+  }
+}
+
+function msSyncChips(root) {
+  const chipList = msChipsFor(root);
+  if (chipList) {
+    rebuildChips(chipList, root);
+  }
+}
+
 // Filters items via the `hidden` attribute, toggles the empty state, resets focus, refreshes
 // select-all. Matches C#'s SetSearchQuery (focus reset) and GetSelectAllState (visible-scoped).
 function msApplyFilter(root, query) {
@@ -387,7 +458,50 @@ function onMsKeydown(e) {
 }
 
 function onMsClick(e) {
-  const option = e.target && e.target.closest ? e.target.closest('[role="option"]') : null;
+  const target = e.target;
+  if (!target || !target.closest) {
+    return;
+  }
+
+  // Chip remove (in the trigger): uncheck the item in the listbox, rebuild chips, notify. Stop the
+  // event so the popover trigger's own click doesn't also open the panel.
+  const removeButton = target.closest('[data-bb-chip-remove]');
+  if (removeButton) {
+    const chipList = removeButton.closest('[data-bb-chip-list]');
+    const listbox = chipList ? msListboxForChips(chipList) : null;
+    if (listbox) {
+      const key = removeButton.getAttribute('data-bb-value-key');
+      const item = msItems(listbox).find((i) => i.getAttribute('data-bb-value-key') === key);
+      if (item) {
+        msSetChecked(item, false);
+      }
+      msRefreshSelectAll(listbox);
+      rebuildChips(chipList, listbox);
+      msNotify(listbox);
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
+
+  // Clear all (in the trigger): uncheck everything, rebuild chips, notify.
+  const clearButton = target.closest('[data-bb-chip-clear]');
+  if (clearButton) {
+    const listboxId = clearButton.getAttribute('data-bb-ms-listbox');
+    const listbox = listboxId ? document.getElementById(listboxId) : null;
+    if (listbox) {
+      msItems(listbox).forEach((i) => msSetChecked(i, false));
+      msRefreshSelectAll(listbox);
+      msSyncChips(listbox);
+      msNotify(listbox);
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
+
+  // Listbox option toggle / select-all.
+  const option = target.closest('[role="option"]');
   if (!option) {
     return;
   }
@@ -403,6 +517,7 @@ function onMsClick(e) {
   } else {
     return;
   }
+  msSyncChips(root);
   msNotify(root);
 }
 
@@ -463,6 +578,7 @@ export function applyMultiSelectState(portalId, checkedKeysJson) {
   const set = new Set(keys);
   msItems(root).forEach((item) => msSetChecked(item, set.has(item.getAttribute('data-bb-value-key'))));
   msRefreshSelectAll(root);
+  msSyncChips(root);
 }
 
 let delegatedInstalled = false;
