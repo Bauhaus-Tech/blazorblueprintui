@@ -12,15 +12,27 @@
                            aria-required="@(Required ? "true" : null)"
                            disabled="@Disabled"
                            class="@ButtonCssClass">
-                @* JS-owned trigger label (P3b): the floating engine writes textContent and flips
-                   data-bb-placeholder-shown at 0 round trips on select/clear; CSS keys the muted
-                   placeholder colour. C# re-renders stay convergent (the text tracks Value, which
-                   the value notify keeps in sync). *@
-                <span data-bb-combobox-value
-                      data-bb-placeholder="@EffectivePlaceholder"
-                      data-bb-placeholder-shown="@(Value is null ? "true" : "false")">
-                    @SelectedDisplayText
-                </span>
+                @if (_jsOwnedSelection)
+                {
+                    @* JS-owned trigger label (P3b): a FROZEN baseline captured at first render (§1.2,
+                       mirroring P2's Select label). The floating engine writes textContent and flips
+                       data-bb-placeholder-shown at 0 round trips on select/clear; CSS keys the muted
+                       placeholder colour. C# emits the constant baseline forever, so a re-render
+                       diff-no-ops and never clobbers what JS wrote; the downward push (applyValueState)
+                       reconciles programmatic Value changes. *@
+                    <span data-bb-combobox-value
+                          data-bb-placeholder="@EffectivePlaceholder"
+                          data-bb-placeholder-shown="@_frozenPlaceholderShown">
+                        @_frozenDisplayText
+                    </span>
+                }
+                else
+                {
+                    @* External/compositional: selection is C#-owned, so the label tracks Value live. *@
+                    <span class="@(Value is null ? "text-muted-foreground" : "")">
+                        @SelectedDisplayText
+                    </span>
+                }
                 <svg xmlns="http://www.w3.org/2000/svg"
                      width="16"
                      height="16"

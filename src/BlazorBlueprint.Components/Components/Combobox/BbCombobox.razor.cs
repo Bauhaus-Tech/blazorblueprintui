@@ -63,6 +63,11 @@ public partial class BbCombobox<TValue> : ComponentBase, IAsyncDisposable
     // (§298). JS owns the marker after mount; C# never re-renders it from live Value.
     private bool _initialValueCaptured;
     private TValue? _initialValue;
+    // Frozen trigger-label baseline captured at first render (§1.2). C# emits these constants
+    // forever so a re-render never clobbers what JS wrote; JS owns the live label thereafter and the
+    // downward push reconciles programmatic changes.
+    private string? _frozenDisplayText;
+    private string _frozenPlaceholderShown = "true";
     // Whether selection is JS-owned: Options mode AND local filtering. External-search Combobox
     // (SearchQueryChanged wired → PassthroughFilter) keeps the C#-owned selection path end to end,
     // so JS must NOT also own it — otherwise a click fires both paths (double selection + checkmark
@@ -347,6 +352,10 @@ public partial class BbCombobox<TValue> : ComponentBase, IAsyncDisposable
             _initialValueCaptured = true;
             _initialValue = Value;
             _lastReflectedValue = Value;
+            // Lock the frozen label baseline. Options-mode display text resolves synchronously from
+            // Options, so first render is a correct baseline; JS owns the label from here.
+            _frozenDisplayText = SelectedDisplayText;
+            _frozenPlaceholderShown = Value is null ? "true" : "false";
         }
 
         // Rebuild the value-key registry from the same sequence the @foreach renders, so a

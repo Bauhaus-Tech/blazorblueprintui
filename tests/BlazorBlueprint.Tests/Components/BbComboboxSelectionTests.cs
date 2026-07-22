@@ -98,6 +98,24 @@ public class BbComboboxSelectionTests : TestContext
     }
 
     [Fact]
+    public void TriggerLabelIsFrozenAfterAJsValueNotify()
+    {
+        var cut = RenderComponent<ComboboxHost>(p => p
+            .Add(x => x.Value, "apple")
+            .Add(x => x.Options, Fruits)
+            .Add(x => x.OnValueChanged, _ => { }));
+
+        var portalId = _notifications.PopoverPortalId;
+        var bananaKey = cut.FindAll("[role='option']")
+            .Single(o => o.GetAttribute("data-bb-label") == "Banana").GetAttribute("data-bb-value-key");
+
+        // JS owns the label live; C# must emit the FROZEN baseline forever so a re-render (here
+        // driven by the notify updating Value) never re-writes the span and clobbers what JS wrote.
+        cut.InvokeAsync(() => _notifications.FireNotify(portalId, "valueChanged", bananaKey));
+        cut.WaitForAssertion(() => Assert.Equal("Apple", cut.Find("[data-bb-combobox-value]").TextContent.Trim()), WaitTimeout);
+    }
+
+    [Fact]
     public void CommandRootAdvertisesJsFilteringForOptionsMode()
     {
         var cut = RenderComponent<ComboboxHost>(p => p
