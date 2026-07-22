@@ -252,6 +252,11 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
     private HashSet<string> _initialSelectedKeys = new(StringComparer.Ordinal);
     private bool _initialSelectionCaptured;
     private bool _engineImported;
+    private string? _portalId;
+    // Value-comparison echo-guard for the downward push (§2.7): the key set JS currently reflects. A
+    // notify sets it (JS already applied); any other divergence pushes down to JS exactly once.
+    private HashSet<string> _lastReflectedKeys = new(StringComparer.Ordinal);
+    private bool _applyingNotification;
 
     private static string ItemKey(TValue value) => value?.ToString() ?? string.Empty;
 
@@ -380,6 +385,7 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
         {
             _initialSelectionCaptured = true;
             _initialSelectedKeys = new HashSet<string>(SelectedValues.Select(ItemKey), StringComparer.Ordinal);
+            _lastReflectedKeys = new HashSet<string>(_initialSelectedKeys, StringComparer.Ordinal);
         }
 
         // Clear handler caches when Options reference changes to avoid stale delegates
@@ -420,6 +426,11 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
         {
             await CleanupJsAsync();
         }
+
+        // Reconcile the JS-owned checkboxes to any C#-side selection change (clear, chip remove,
+        // programmatic Values). A no-op when JS already reflects the current selection (the toggle
+        // path primes the echo-guard).
+        await MaybePushValuesStateAsync();
     }
 
     /// <summary>
@@ -458,7 +469,48 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
             _displayTextCache[option.Value] = option.Text;
         }
 
-        await UpdateValues(selected.Select(o => o.Value).ToList());
+        // Prime the echo-guard: JS already reflects this set, so the resulting re-render must not
+        // push it back down.
+        _applyingNotification = true;
+        try
+        {
+            await UpdateValues(selected.Select(o => o.Value).ToList());
+        }
+        finally
+        {
+            _lastReflectedKeys = keySet;
+            _applyingNotification = false;
+        }
+    }
+
+    /// <summary>
+    /// Downward push (P4a, §2.7): when the selection diverges from what JS reflects — a C#-side change
+    /// (footer/chip clear, chip remove, form reset, programmatic Values), never a JS notify —
+    /// reconcile the JS-owned checkboxes with one fire-and-forget <c>applyMultiSelectState</c>.
+    /// </summary>
+    private async Task MaybePushValuesStateAsync()
+    {
+        if (!_jsOwned || _applyingNotification || _portalId is null || _multiSelectModule is null)
+        {
+            return;
+        }
+
+        var currentKeys = new HashSet<string>(SelectedValues.Select(ItemKey), StringComparer.Ordinal);
+        if (currentKeys.SetEquals(_lastReflectedKeys))
+        {
+            return;
+        }
+        _lastReflectedKeys = currentKeys;
+
+        try
+        {
+            await _multiSelectModule.InvokeVoidAsync(
+                "applyMultiSelectState", _portalId, JsonSerializer.Serialize(currentKeys.ToArray()));
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException or JSException)
+        {
+            // Circuit disconnect / module-load failure: JS self-heals on the next interaction.
+        }
     }
 
     /// <summary>

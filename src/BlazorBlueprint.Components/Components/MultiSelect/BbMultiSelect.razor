@@ -69,6 +69,7 @@
                         OnContentReady="@HandleContentReady"
                         FloatingKind="@(_jsOwned ? "multiselect" : "popover")"
                         OnValueNotified="@HandleValuesNotified"
+                        OnPortalIdReady="@(id => _portalId = id)"
                         MatchTriggerWidth="@MatchTriggerWidth"
                         Class="@(MatchTriggerWidth ? "!p-0" : $"{PopoverWidth} !p-0")">
             @* Re-cascade through the portal so MultiSelectItem can resolve the CascadingParameter *@

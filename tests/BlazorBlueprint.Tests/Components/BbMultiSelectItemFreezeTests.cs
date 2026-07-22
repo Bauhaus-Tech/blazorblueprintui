@@ -19,11 +19,13 @@ namespace BlazorBlueprint.Tests.Components;
 public class BbMultiSelectItemFreezeTests : TestContext
 {
     private readonly CapturingNotificationService _notifications = new();
+    private readonly BunitJSModuleInterop _multiSelectModule;
 
     public BbMultiSelectItemFreezeTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
-        JSInterop.SetupModule("./_content/BlazorBlueprint.Components/js/multiselect.js").Mode = JSRuntimeMode.Loose;
+        _multiSelectModule = JSInterop.SetupModule("./_content/BlazorBlueprint.Components/js/multiselect.js");
+        _multiSelectModule.Mode = JSRuntimeMode.Loose;
         Services.AddBlazorBlueprintComponents();
         Services.AddScoped<IFloatingNotificationService>(_ => _notifications);
     }
@@ -97,6 +99,23 @@ public class BbMultiSelectItemFreezeTests : TestContext
         // Empty state always rendered with a hidden baseline; JS reveals it when nothing matches.
         var empty = cut.Find("[data-bb-ms-empty]");
         Assert.True(empty.HasAttribute("hidden"));
+    }
+
+    [Fact]
+    public void ExternalValuesChangeReconcilesJsCheckboxesViaDownwardPush()
+    {
+        var cut = RenderComponent<MultiSelectHost>(p => p
+            .Add(x => x.Values, AppleSelected)
+            .Add(x => x.Options, Fruits));
+
+        // A C#-side selection change (here a programmatic Values change; the same path as a footer
+        // clear or chip remove) must reconcile the JS-owned checkboxes with one applyMultiSelectState.
+        cut.SetParametersAndRender(p => p.Add(x => x.Values, Array.Empty<string>()));
+
+        cut.WaitForAssertion(
+            () => Assert.Contains(_multiSelectModule.Invocations,
+                i => i.Identifier == "applyMultiSelectState"),
+            TimeSpan.FromSeconds(3));
     }
 
     private sealed class CapturingNotificationService : IFloatingNotificationService

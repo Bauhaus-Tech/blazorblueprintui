@@ -438,6 +438,33 @@ function onMsVisible(e) {
   });
 }
 
+/**
+ * Downward push (P4a, §2.7): reconciles the JS-owned checkboxes to an authoritative selection set
+ * from C# (footer/chip clear, chip remove, form reset, programmatic Values) — the set of checked
+ * value keys as a JSON array. Works whether the portal is open or closed (content is force-mounted).
+ * @param {string} portalId - The floating portal wrapper id.
+ * @param {string} checkedKeysJson - JSON array of the value keys that should be checked.
+ */
+export function applyMultiSelectState(portalId, checkedKeysJson) {
+  const wrapper = document.getElementById(portalId);
+  if (!wrapper) {
+    return;
+  }
+  const root = wrapper.querySelector('[data-bb-multiselect="js"]');
+  if (!root) {
+    return;
+  }
+  let keys;
+  try {
+    keys = JSON.parse(checkedKeysJson);
+  } catch {
+    return;
+  }
+  const set = new Set(keys);
+  msItems(root).forEach((item) => msSetChecked(item, set.has(item.getAttribute('data-bb-value-key'))));
+  msRefreshSelectAll(root);
+}
+
 let delegatedInstalled = false;
 
 /** Installs the delegated engine's document listeners once (idempotent). Called on import. */
