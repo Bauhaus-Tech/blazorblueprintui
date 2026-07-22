@@ -427,6 +427,10 @@ function onDocumentMouseover(e) {
   if (option.closest('[data-bb-command]')) {
     return;
   }
+  // JS-owned MultiSelect options own their hover in multiselect.js (P4).
+  if (option.closest('[data-bb-multiselect="js"]')) {
+    return;
+  }
   const wrapper = option.closest('[data-portal-content]');
   if (!wrapper || !openPortals.has(wrapper.id)) {
     return;
@@ -591,6 +595,17 @@ function installListeners() {
 
 function notify(portalId, kind, payload) {
   dispatcher.notify(portalId, kind, payload);
+}
+
+/**
+ * Fire-and-forget notify for sibling engines that own their own kind's DOM but share this circuit's
+ * dispatcher (e.g. the Components-layer MultiSelect engine, P4). Same channel as internal notifies.
+ * @param {string} portalId
+ * @param {string} kind
+ * @param {string|null} payload
+ */
+export function notifyPortal(portalId, kind, payload) {
+  notify(portalId, kind, payload);
 }
 
 // ---------------------------------------------------------------------------

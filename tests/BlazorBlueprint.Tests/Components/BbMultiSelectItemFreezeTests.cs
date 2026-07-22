@@ -70,6 +70,35 @@ public class BbMultiSelectItemFreezeTests : TestContext
             banana.QuerySelector("svg")!.GetAttribute("class"));
     }
 
+    [Fact]
+    public void JsOwnedListboxCarriesDelegatedMarkersWithFrozenState()
+    {
+        var cut = RenderComponent<MultiSelectHost>(p => p
+            .Add(x => x.Values, AppleSelected)
+            .Add(x => x.Options, Fruits));
+
+        // Listbox advertises JS ownership; the search input carries the delegated-engine marker.
+        Assert.Equal("js", cut.Find("[data-bb-multiselect]").GetAttribute("data-bb-multiselect"));
+        Assert.Single(cut.FindAll("[data-bb-ms-input]"));
+        Assert.Single(cut.FindAll("[data-bb-ms-selectall]"));
+
+        // Every option is always rendered with its search text + value key; data-state is the FROZEN
+        // initial selection (JS owns it after mount).
+        var items = cut.FindAll("[role='option'][data-bb-ms-search]");
+        Assert.Equal(2, items.Count);
+        var apple = items.Single(i => i.GetAttribute("data-bb-value-key") == "apple");
+        var banana = items.Single(i => i.GetAttribute("data-bb-value-key") == "banana");
+        Assert.Equal("Apple", apple.GetAttribute("data-bb-ms-search"));
+        Assert.Equal("checked", apple.GetAttribute("data-state"));
+        Assert.Equal("unchecked", banana.GetAttribute("data-state"));
+        // No per-item C# click handler — selection is delegated to the JS engine.
+        Assert.Throws<Bunit.MissingEventHandlerException>(() => apple.Click());
+
+        // Empty state always rendered with a hidden baseline; JS reveals it when nothing matches.
+        var empty = cut.Find("[data-bb-ms-empty]");
+        Assert.True(empty.HasAttribute("hidden"));
+    }
+
     private sealed class CapturingNotificationService : IFloatingNotificationService
     {
         private readonly Dictionary<string, Action<string, string?>> _handlers = new(StringComparer.Ordinal);

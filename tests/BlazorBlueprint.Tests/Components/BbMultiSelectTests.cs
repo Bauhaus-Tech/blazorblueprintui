@@ -52,8 +52,12 @@ public class BbMultiSelectTests : TestContext
     [Fact]
     public async Task ReopenReWiresSearchInputAutofocus()
     {
+        // The per-instance keyboard setup (setupMultiSelectInput/removeMultiSelectInput) is retained
+        // only for the external (C#-owned) path; JS-owned Options mode uses the delegated engine
+        // (P4a) and never wires it. Use external mode so this reopen-rewire path is exercised.
         var cut = RenderComponent<MultiSelectTestHost>(parameters => parameters
-            .Add(p => p.Options, Options));
+            .Add(p => p.Options, Options)
+            .Add(p => p.External, true));
 
         // First open: search input is the sole data-autofocus target and keyboard setup runs
         // from HandleContentReady (which flips _jsSetupDone = true). Under the portal freeze,
@@ -120,6 +124,13 @@ public class BbMultiSelectTests : TestContext
         [Parameter]
         public IEnumerable<SelectOption<string>>? Options { get; set; }
 
+        /// <summary>
+        /// When true, wires SearchQueryChanged so the MultiSelect uses the external (C#-owned)
+        /// path — the per-instance keyboard-setup path (JS-owned Options mode is delegated, P4a).
+        /// </summary>
+        [Parameter]
+        public bool External { get; set; }
+
         protected override void BuildRenderTree(RenderTreeBuilder builder)
         {
             // Overlay portal host so the popover content (the search input) renders somewhere.
@@ -128,6 +139,11 @@ public class BbMultiSelectTests : TestContext
 
             builder.OpenComponent<BbMultiSelect<string>>(1);
             builder.AddComponentParameter(2, "Options", Options);
+            if (External)
+            {
+                builder.AddComponentParameter(3, "SearchQueryChanged",
+                    EventCallback.Factory.Create<string>(this, _ => { }));
+            }
             builder.CloseComponent();
         }
     }

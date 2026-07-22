@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { selectAllState } from '../../src/BlazorBlueprint.Components/wwwroot/js/multiselect.js';
+import { selectAllState } from '../../src/BlazorBlueprint.Components/wwwroot/js/multiselect-pure.js';
 
 // selectAllState mirrors C#'s GetSelectAllState over the *filtered/visible* items:
 // none when nothing visible is checked, all when every visible item is checked, else indeterminate.

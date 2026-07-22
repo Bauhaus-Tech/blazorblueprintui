@@ -67,6 +67,8 @@
                         CloseOnEscape="false"
                         OnClickOutside="@GetClickOutsideHandler()"
                         OnContentReady="@HandleContentReady"
+                        FloatingKind="@(_jsOwned ? "multiselect" : "popover")"
+                        OnValueNotified="@HandleValuesNotified"
                         MatchTriggerWidth="@MatchTriggerWidth"
                         Class="@(MatchTriggerWidth ? "!p-0" : $"{PopoverWidth} !p-0")">
             @* Re-cascade through the portal so MultiSelectItem can resolve the CascadingParameter *@
@@ -86,20 +88,82 @@
                     <circle cx="11" cy="11" r="8"></circle>
                     <path d="m21 21-4.35-4.35"></path>
                 </svg>
-                <input @ref="_searchInputRef"
-                       id="@($"{Id}-search")"
-                       type="text"
-                       data-autofocus
-                       placeholder="@EffectiveSearchPlaceholder"
-                       @bind="_searchQuery"
-                       @bind:event="oninput"
-                       @bind:after="HandleSearchQueryChangedAsync"
-                       class="flex h-11 w-full rounded-md bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 ml-2" />
+                @if (_jsOwned)
+                {
+                    @* JS-owned filtering (P4a): an uncontrolled input the delegated engine reads —
+                       no @bind (that would round-trip per keystroke). *@
+                    <input @ref="_searchInputRef"
+                           id="@($"{Id}-search")"
+                           type="text"
+                           data-autofocus
+                           data-bb-ms-input
+                           placeholder="@EffectiveSearchPlaceholder"
+                           class="flex h-11 w-full rounded-md bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 ml-2" />
+                }
+                else
+                {
+                    <input @ref="_searchInputRef"
+                           id="@($"{Id}-search")"
+                           type="text"
+                           data-autofocus
+                           placeholder="@EffectiveSearchPlaceholder"
+                           @bind="_searchQuery"
+                           @bind:event="oninput"
+                           @bind:after="HandleSearchQueryChangedAsync"
+                           class="flex h-11 w-full rounded-md bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 ml-2" />
+                }
             </div>
 
             @* Items list section *@
-            <div id="@($"{Id}-listbox")" @ref="_listboxScrollRef" @onscroll="HandleListboxScroll" role="listbox" aria-multiselectable="true" class="max-h-[300px] overflow-y-auto p-1">
-                @if (IsCompositionalMode)
+            <div id="@($"{Id}-listbox")" @ref="_listboxScrollRef" @onscroll="HandleListboxScroll" role="listbox" aria-multiselectable="true"
+                 data-bb-multiselect="@(_jsOwned ? "js" : "external")" class="max-h-[300px] overflow-y-auto p-1">
+                @if (_jsOwned)
+                {
+                    @* JS-owned Options-mode listbox (P4a): all options always rendered; JS filters via
+                       `hidden` and toggles the frozen data-state markers at 0 round trips. *@
+                    @if (ShowSelectAll)
+                    {
+                        var initialSelectAll = InitialSelectAllState();
+                        <div role="option"
+                             data-bb-ms-selectall
+                             aria-selected="@(initialSelectAll == SelectAllState.All ? "true" : "false")"
+                             class="@ItemCssClass">
+                            <div role="checkbox"
+                                 data-state="@(initialSelectAll switch { SelectAllState.All => "checked", SelectAllState.Indeterminate => "indeterminate", _ => "unchecked" })"
+                                 aria-checked="@(initialSelectAll switch { SelectAllState.All => "true", SelectAllState.Indeterminate => "mixed", _ => "false" })"
+                                 aria-label="@EffectiveSelectAllLabel"
+                                 class="@CheckboxCssClass">
+                                <LucideIcon Name="check" Size="14" Class="h-3.5 w-3.5 stroke-current opacity-0 group-data-[state=checked]:opacity-100" />
+                                <LucideIcon Name="minus" Size="14" Class="h-3.5 w-3.5 stroke-current opacity-0 group-data-[state=indeterminate]:opacity-100" />
+                            </div>
+                            <span class="font-medium">@EffectiveSelectAllLabel</span>
+                        </div>
+                        <BbSeparator Decorative="false" Class="my-1" />
+                    }
+                    @foreach (var option in Options!)
+                    {
+                        var initiallyChecked = InitiallyChecked(option.Value);
+                        <div @key="option.Value"
+                             role="option"
+                             data-bb-ms-search="@option.Text"
+                             data-bb-value-key="@ItemKey(option.Value)"
+                             data-state="@(initiallyChecked ? "checked" : "unchecked")"
+                             aria-selected="@(initiallyChecked ? "true" : "false")"
+                             class="@ItemCssClass">
+                            <div role="checkbox"
+                                 data-state="@(initiallyChecked ? "checked" : "unchecked")"
+                                 aria-checked="@(initiallyChecked ? "true" : "false")"
+                                 aria-label="@option.Text"
+                                 class="@CheckboxCssClass">
+                                <LucideIcon Name="check" Size="14" Class="h-3.5 w-3.5 stroke-current opacity-0 group-data-[state=checked]:opacity-100" />
+                            </div>
+                            <span>@option.Text</span>
+                        </div>
+                    }
+                    @* JS-owned empty state: always rendered with a hidden baseline; JS reveals it. *@
+                    <div class="py-6 text-center text-sm text-muted-foreground" data-bb-ms-empty hidden>@EffectiveEmptyMessage</div>
+                }
+                else if (IsCompositionalMode)
                 {
                     @* Compositional mode: Select All + ChildContent *@
                     @if (ShowSelectAll && _itemTextRegistry.Count > 0)

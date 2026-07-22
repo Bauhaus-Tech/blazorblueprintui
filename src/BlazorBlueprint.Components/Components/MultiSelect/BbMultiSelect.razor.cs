@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.JSInterop;
 using System.Collections.Generic;
 using System.Linq.Expressions;
+using System.Text.Json;
 
 namespace BlazorBlueprint.Components;
 
@@ -241,6 +242,19 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
     private ElementReference _listboxScrollRef;
     private IJSObjectReference? _elementUtilsModule;
 
+    // ── P4a: JS-owned listbox interior (Options mode, non-external) ─────────
+    // JS owns filtering, keyboard nav and the checkbox toggle at 0 round trips. External-search and
+    // compositional MultiSelect keep the C# path (the delegated engine skips a non-"js" listbox).
+    private bool _jsOwned;
+    // The value keys (value.ToString()) selected at first render — the FROZEN source for each item's
+    // data-state. C# emits these constants forever so Blazor's diff no-ops and never clobbers what JS
+    // toggled; JS owns the live markers, and the value notify keeps C# Values in sync (§1.2).
+    private HashSet<string> _initialSelectedKeys = new(StringComparer.Ordinal);
+    private bool _initialSelectionCaptured;
+    private bool _engineImported;
+
+    private static string ItemKey(TValue value) => value?.ToString() ?? string.Empty;
+
     /// <summary>
     /// Tracks whether the popover is currently open.
     /// </summary>
@@ -358,6 +372,16 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
         // Filter out null options for safety (Options mode only)
         Options = Options?.Where(o => o != null);
 
+        // JS owns the listbox only for local (non-external) Options mode.
+        _jsOwned = Options is not null && !SearchQueryChanged.HasDelegate;
+
+        // Capture the frozen initial selection once (the source for each item's data-state marker).
+        if (!_initialSelectionCaptured)
+        {
+            _initialSelectionCaptured = true;
+            _initialSelectedKeys = new HashSet<string>(SelectedValues.Select(ItemKey), StringComparer.Ordinal);
+        }
+
         // Clear handler caches when Options reference changes to avoid stale delegates
         if (!ReferenceEquals(_lastOptions, Options))
         {
@@ -374,14 +398,89 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        // Keyboard wiring is done in HandleContentReady (fired when the portal-rendered
-        // search input is actually in the DOM, so _searchInputRef resolves). Here we only
-        // tear it down once the popover has closed.
+        // JS-owned mode (P4a): importing the module installs the delegated engine's document
+        // listeners (idempotent, once per circuit). No per-instance setup — the engine is delegated.
+        if (firstRender && _jsOwned && !_engineImported)
+        {
+            _engineImported = true;
+            try
+            {
+                _multiSelectModule ??= await JSRuntime.InvokeAsync<IJSObjectReference>(
+                    "import", "./_content/BlazorBlueprint.Components/js/multiselect.js");
+            }
+            catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException or JSException)
+            {
+                _engineImported = false;
+            }
+        }
+
+        // External mode keyboard wiring is torn down once the popover has closed (JS-owned mode
+        // never sets it up).
         if (!_isOpen && _jsSetupDone)
         {
             await CleanupJsAsync();
         }
     }
+
+    /// <summary>
+    /// JS→C# value bridge (P4a, §2.7): the delegated engine raises this on a toggle/select-all/clear
+    /// with the full set of checked value keys (a JSON array). C# mirrors the authoritative selection
+    /// into <see cref="Values"/>. The listbox markers are frozen so the resulting re-render never
+    /// clobbers what JS wrote.
+    /// </summary>
+    private async Task HandleValuesNotified(string? json)
+    {
+        if (string.IsNullOrEmpty(json))
+        {
+            return;
+        }
+
+        string[]? keys;
+        try
+        {
+            keys = JsonSerializer.Deserialize<string[]>(json);
+        }
+        catch (JsonException)
+        {
+            return;
+        }
+        if (keys is null)
+        {
+            return;
+        }
+
+        var keySet = new HashSet<string>(keys, StringComparer.Ordinal);
+        var selected = EffectiveOptions.Where(o => keySet.Contains(ItemKey(o.Value))).ToList();
+
+        _displayTextCache.Clear();
+        foreach (var option in selected.Where(o => o.Value is not null))
+        {
+            _displayTextCache[option.Value] = option.Text;
+        }
+
+        await UpdateValues(selected.Select(o => o.Value).ToList());
+    }
+
+    /// <summary>
+    /// The frozen initial select-all tri-state (from the initial selection) rendered as the JS-owned
+    /// select-all baseline; JS re-derives it from the DOM on open.
+    /// </summary>
+    private SelectAllState InitialSelectAllState()
+    {
+        var all = (Options ?? Enumerable.Empty<SelectOption<TValue>>()).ToList();
+        if (all.Count == 0)
+        {
+            return SelectAllState.None;
+        }
+        var checkedCount = all.Count(o => _initialSelectedKeys.Contains(ItemKey(o.Value)));
+        if (checkedCount == 0)
+        {
+            return SelectAllState.None;
+        }
+        return checkedCount == all.Count ? SelectAllState.All : SelectAllState.Indeterminate;
+    }
+
+    private bool InitiallyChecked(TValue value) => _initialSelectedKeys.Contains(ItemKey(value));
 
     private async Task CleanupJsAsync()
     {
@@ -469,7 +568,9 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
     /// </summary>
     private async Task HandleContentReady()
     {
-        if (_jsSetupDone)
+        // JS-owned mode uses the delegated engine (installed on import), not per-instance keyboard
+        // wiring — the input has no dotNet callbacks to set up.
+        if (_jsOwned || _jsSetupDone)
         {
             return;
         }

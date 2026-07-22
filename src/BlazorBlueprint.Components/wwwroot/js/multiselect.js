@@ -4,26 +4,20 @@
 // - Space toggles checkbox without closing
 // - Enter toggles checkbox and closes
 // - Preserves selection state on items
+//
+// Two engines live here:
+//  • The legacy per-instance setup (setupMultiSelectInput/…) kept for EXTERNAL-search MultiSelect,
+//    where C# owns filtering/selection.
+//  • The delegated, JS-owned engine (P4) below: for local (non-external) MultiSelect it owns
+//    filtering, keyboard nav and the checkbox toggle at zero round trips, notifying a JSON array of
+//    checked value keys. Installed once on import; BbMultiSelect imports this module to trigger it.
+
+import { matchesQuery, nextNavigableIndex } from '../../BlazorBlueprint.Primitives/js/primitives/command-filter.js';
+import { getEnabledOptions, setFocusedOption } from '../../BlazorBlueprint.Primitives/js/primitives/select.js';
+import { notifyPortal, closePortalById } from '../../BlazorBlueprint.Primitives/js/primitives/floating-manager.js';
+import { selectAllState } from './multiselect-pure.js';
 
 let multiSelectStates = new Map();
-
-/**
- * Pure select-all tri-state over the visible (filtered) item set, mirroring C#'s GetSelectAllState:
- * none when nothing visible is checked, all when every visible item is checked, else indeterminate.
- * Node-tested; the DOM-side select-all wiring (P4a) reads visible+checked counts and calls this.
- * @param {number} visibleCount - Number of visible, enabled items.
- * @param {number} checkedCount - How many of those are checked.
- * @returns {'none'|'all'|'indeterminate'}
- */
-export function selectAllState(visibleCount, checkedCount) {
-  if (visibleCount <= 0 || checkedCount <= 0) {
-    return 'none';
-  }
-  if (checkedCount >= visibleCount) {
-    return 'all';
-  }
-  return 'indeterminate';
-}
 
 /**
  * Sets up keyboard event interception for a multiselect input element
@@ -228,5 +222,238 @@ export function focusElementWithPreventScroll(element) {
             element.focus({ preventScroll: true });
         }, 10);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Delegated JS-owned engine (PLAN-JS-0-RTT.md P4a). Portal-scoped, keyed on data-bb-multiselect="js".
+// ---------------------------------------------------------------------------
+
+function msListboxForInput(input) {
+  const portal = input.closest('[data-portal-content]');
+  return portal ? portal.querySelector('[data-bb-multiselect="js"]') : null;
+}
+
+// All selectable item options (excludes the select-all row, which has no search text).
+function msItems(root) {
+  return Array.from(root.querySelectorAll('[role="option"][data-bb-ms-search]'));
+}
+
+function msSelectAll(root) {
+  return root.querySelector('[role="option"][data-bb-ms-selectall]');
+}
+
+function msVisibleItems(root) {
+  return msItems(root).filter((i) =>
+    !i.hasAttribute('hidden') && i.getAttribute('aria-disabled') !== 'true');
+}
+
+function msIsChecked(item) {
+  return item.getAttribute('data-state') === 'checked';
+}
+
+// Writes the checked marker on an item: its own data-state/aria-selected and its checkbox visual.
+function msSetChecked(item, checked) {
+  item.setAttribute('data-state', checked ? 'checked' : 'unchecked');
+  item.setAttribute('aria-selected', checked ? 'true' : 'false');
+  const checkbox = item.querySelector('[role="checkbox"]');
+  if (checkbox) {
+    checkbox.setAttribute('data-state', checked ? 'checked' : 'unchecked');
+    checkbox.setAttribute('aria-checked', checked ? 'true' : 'false');
+  }
+}
+
+function msSelectedKeys(root) {
+  return msItems(root).filter(msIsChecked).map((i) => i.getAttribute('data-bb-value-key'));
+}
+
+// Reflects the tri-state select-all row from the visible+checked counts (respects the filter).
+function msRefreshSelectAll(root) {
+  const selectAll = msSelectAll(root);
+  if (!selectAll) {
+    return;
+  }
+  const visible = msVisibleItems(root);
+  const checked = visible.filter(msIsChecked).length;
+  const state = selectAllState(visible.length, checked);
+  const dataState = state === 'all' ? 'checked' : (state === 'indeterminate' ? 'indeterminate' : 'unchecked');
+  const checkbox = selectAll.querySelector('[role="checkbox"]');
+  if (checkbox) {
+    checkbox.setAttribute('data-state', dataState);
+    checkbox.setAttribute('aria-checked', state === 'all' ? 'true' : (state === 'indeterminate' ? 'mixed' : 'false'));
+  }
+  selectAll.setAttribute('aria-selected', state === 'all' ? 'true' : 'false');
+}
+
+function msNotify(root) {
+  const portal = root.closest('[data-portal-content]');
+  if (portal) {
+    notifyPortal(portal.id, 'valueChanged', JSON.stringify(msSelectedKeys(root)));
+  }
+}
+
+// Filters items via the `hidden` attribute, toggles the empty state, resets focus, refreshes
+// select-all. Matches C#'s SetSearchQuery (focus reset) and GetSelectAllState (visible-scoped).
+function msApplyFilter(root, query) {
+  let anyVisible = false;
+  for (const item of msItems(root)) {
+    const match = matchesQuery(item.getAttribute('data-bb-ms-search'), query);
+    item.toggleAttribute('hidden', !match);
+    if (match) {
+      anyVisible = true;
+    }
+  }
+  root.querySelectorAll('[data-bb-ms-empty]').forEach((e) => e.toggleAttribute('hidden', anyVisible));
+  setFocusedOption(root, -1);
+  msRefreshSelectAll(root);
+}
+
+function msToggleSelectAll(root) {
+  const visible = msVisibleItems(root);
+  const allChecked = visible.length > 0 && visible.every(msIsChecked);
+  visible.forEach((i) => msSetChecked(i, !allChecked));
+  msRefreshSelectAll(root);
+}
+
+function msClose(root, reason) {
+  const portal = root.closest('[data-portal-content]');
+  if (portal) {
+    closePortalById(portal.id, reason);
+  }
+}
+
+function onMsInput(e) {
+  const input = e.target;
+  if (!input || !input.matches || !input.matches('[data-bb-ms-input]')) {
+    return;
+  }
+  const root = msListboxForInput(input);
+  if (root) {
+    msApplyFilter(root, input.value ?? '');
+  }
+}
+
+function onMsKeydown(e) {
+  const input = e.target;
+  if (!input || !input.matches || !input.matches('[data-bb-ms-input]')) {
+    return;
+  }
+  const root = msListboxForInput(input);
+  if (!root) {
+    return;
+  }
+  const options = getEnabledOptions(root);
+  const current = options.findIndex((o) => o.getAttribute('data-focused') === 'true');
+
+  switch (e.key) {
+    case 'ArrowDown':
+      e.preventDefault();
+      setFocusedOption(root, nextNavigableIndex(options.length, current, 1, true));
+      break;
+    case 'ArrowUp':
+      e.preventDefault();
+      setFocusedOption(root, nextNavigableIndex(options.length, current, -1, true));
+      break;
+    case 'Home':
+      e.preventDefault();
+      setFocusedOption(root, options.length > 0 ? 0 : -1);
+      break;
+    case 'End':
+      e.preventDefault();
+      setFocusedOption(root, options.length - 1);
+      break;
+    case ' ':
+      // Toggle the focused item and stay open; with no focus, let the space type in the input.
+      if (current < 0 || current >= options.length) {
+        return;
+      }
+      e.preventDefault();
+      options[current].click();
+      break;
+    case 'Enter':
+      // Toggle the focused item, then close.
+      e.preventDefault();
+      if (current >= 0 && current < options.length) {
+        options[current].click();
+      }
+      msClose(root, 'escape');
+      break;
+    case 'Escape':
+      e.preventDefault();
+      msClose(root, 'escape');
+      break;
+    default:
+      break;
+  }
+}
+
+function onMsClick(e) {
+  const option = e.target && e.target.closest ? e.target.closest('[role="option"]') : null;
+  if (!option) {
+    return;
+  }
+  const root = option.closest('[data-bb-multiselect="js"]');
+  if (!root || option.getAttribute('aria-disabled') === 'true') {
+    return;
+  }
+  if (option.hasAttribute('data-bb-ms-selectall')) {
+    msToggleSelectAll(root);
+  } else if (option.hasAttribute('data-bb-ms-search')) {
+    msSetChecked(option, !msIsChecked(option));
+    msRefreshSelectAll(root);
+  } else {
+    return;
+  }
+  msNotify(root);
+}
+
+function onMsMouseover(e) {
+  const option = e.target && e.target.closest ? e.target.closest('[role="option"]') : null;
+  if (!option) {
+    return;
+  }
+  const root = option.closest('[data-bb-multiselect="js"]');
+  if (!root || option.getAttribute('aria-disabled') === 'true') {
+    return;
+  }
+  const options = getEnabledOptions(root);
+  const index = options.indexOf(option);
+  if (index >= 0) {
+    setFocusedOption(root, index);
+  }
+}
+
+// A portal opening resets the enclosed JS-owned MultiSelect to unfiltered, so every open starts
+// fresh even though the content is permanently mounted.
+function onMsVisible(e) {
+  const wrapper = e.target;
+  if (!wrapper || !wrapper.querySelectorAll) {
+    return;
+  }
+  wrapper.querySelectorAll('[data-bb-multiselect="js"]').forEach((root) => {
+    const input = root.closest('[data-portal-content]')?.querySelector('[data-bb-ms-input]');
+    if (input) {
+      input.value = '';
+    }
+    msApplyFilter(root, '');
+  });
+}
+
+let delegatedInstalled = false;
+
+/** Installs the delegated engine's document listeners once (idempotent). Called on import. */
+export function installMultiSelectEngine() {
+  if (delegatedInstalled) {
+    return;
+  }
+  delegatedInstalled = true;
+  document.addEventListener('input', onMsInput, true);
+  document.addEventListener('keydown', onMsKeydown, true);
+  document.addEventListener('click', onMsClick, true);
+  document.addEventListener('mouseover', onMsMouseover, true);
+  document.addEventListener('blazorblueprint:visible', onMsVisible, true);
+}
+
+if (typeof document !== 'undefined') {
+  installMultiSelectEngine();
 }
 
