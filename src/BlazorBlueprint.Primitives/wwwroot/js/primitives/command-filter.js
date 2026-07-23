@@ -104,8 +104,8 @@ function syncAriaSelected(root) {
 
 // Focuses the visible+enabled option at `index` (or clears focus at -1), reusing select.js so the
 // scroll-into-view and data-focused handling stay in one place; getEnabledOptions is hidden-aware.
-function focusVisibleIndex(root, index) {
-  setFocusedOption(listContainer(root), index);
+function focusVisibleIndex(root, index, scroll = true) {
+  setFocusedOption(listContainer(root), index, false, scroll);
   syncAriaSelected(root);
 }
 
@@ -253,7 +253,8 @@ function onMouseover(e) {
   const options = getEnabledOptions(listContainer(root));
   const index = options.indexOf(option);
   if (index >= 0) {
-    focusVisibleIndex(root, index);
+    // Hover: move the highlight but don't scroll (see the note in select.js setFocusedOption).
+    focusVisibleIndex(root, index, false);
   }
 }
 

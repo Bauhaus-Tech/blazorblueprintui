@@ -548,7 +548,8 @@ function onMsMouseover(e) {
   const options = getEnabledOptions(root);
   const index = options.indexOf(option);
   if (index >= 0) {
-    setFocusedOption(root, index);
+    // Hover: move the highlight but don't scroll (see the note in select.js setFocusedOption).
+    setFocusedOption(root, index, false, false);
   }
 }
 

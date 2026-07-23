@@ -126,6 +126,45 @@ test.describe(`floating engine is 0-RTT (latency=${latencyMs}ms, deadline=${dead
     await expect(menu).toHaveAttribute('data-state', 'closed');
   });
 
+  test('Hovering a lower option moves the highlight but does NOT auto-scroll the list (b2)', async ({ page }) => {
+    await gotoInteractive(page, '/components/combobox');
+    // The country combobox has a long, scrollable list.
+    const trigger = page.locator('button[data-bb-trigger]', { hasText: 'Select country' }).first();
+    const portal = await portalFor(page, trigger, 'data-bb-trigger');
+    await expectOpensInstantly(trigger, portal);
+
+    const outcome = await portal.evaluate((wrapper: HTMLElement) => {
+      const options = Array.from(wrapper.querySelectorAll<HTMLElement>('[role="option"]'));
+      if (options.length === 0) {
+        return { ok: false, reason: 'no options' };
+      }
+      // The option's scrollable ancestor.
+      let sc: HTMLElement | null = options[0].parentElement;
+      while (sc && sc.scrollHeight <= sc.clientHeight) {
+        sc = sc.parentElement;
+      }
+      if (!sc) {
+        return { ok: false, reason: 'list does not overflow (not scrollable)' };
+      }
+      sc.scrollTop = 0;
+      const scBottom = sc.getBoundingClientRect().bottom;
+      // An option straddling / below the bottom fold — hovering it used to scroll the list up to reveal it.
+      const belowFold = options.find((o) => o.getBoundingClientRect().bottom > scBottom + 5);
+      if (!belowFold) {
+        return { ok: false, reason: 'no below-fold option' };
+      }
+      belowFold.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      // scrollIntoContainerView sets scrollTop synchronously, so this reads the post-hover state.
+      return { ok: true, scrollTop: sc.scrollTop, focused: belowFold.getAttribute('data-focused') };
+    });
+
+    expect(outcome.ok, `precondition: ${outcome.reason}`).toBe(true);
+    // Hover still moves the visual highlight...
+    expect(outcome.focused).toBe('true');
+    // ...but the list must NOT auto-scroll under the pointer.
+    expect(outcome.scrollTop, 'hovering an option must not auto-scroll the list').toBe(0);
+  });
+
   test('Opening never blinks: 8 open/close cycles write data-state exactly once per transition', async ({ page }) => {
     await gotoInteractive(page, '/components/select');
     const trigger = page.locator('[data-bb-trigger^="select-portal"]').first();

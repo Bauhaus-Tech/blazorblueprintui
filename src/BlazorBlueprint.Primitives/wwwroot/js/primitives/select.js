@@ -99,8 +99,11 @@ function scrollIntoContainerView(element, container, center = false) {
  * @param {HTMLElement} container - The select content container
  * @param {number} index - Index of the option to focus
  * @param {boolean} center - Whether to center the item in the container (for initial selection)
+ * @param {boolean} scroll - Whether to scroll the focused item into view. True for keyboard/open
+ *   navigation (keep the highlight visible); pass false for mouse hover, where the pointer is
+ *   already on the item and auto-scrolling the list under it is jarring.
  */
-export function setFocusedOption(container, index, center = false) {
+export function setFocusedOption(container, index, center = false, scroll = true) {
     const items = getEnabledOptions(container);
 
     // Remove focus from all items
@@ -110,7 +113,9 @@ export function setFocusedOption(container, index, center = false) {
     if (index >= 0 && index < items.length) {
         items[index].setAttribute('data-focused', 'true');
         // Use container-aware scrolling to avoid scrolling the page
-        scrollIntoContainerView(items[index], container, center);
+        if (scroll) {
+            scrollIntoContainerView(items[index], container, center);
+        }
     }
 }
 

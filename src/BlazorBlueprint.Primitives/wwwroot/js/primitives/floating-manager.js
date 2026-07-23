@@ -511,7 +511,10 @@ function onDocumentMouseover(e) {
   const content = document.getElementById(config.contentId) ?? wrapper;
   const index = getEnabledOptions(content).indexOf(option);
   if (index >= 0) {
-    setFocusedOption(content, index);
+    // Mouse hover: move the highlight but do NOT scroll — the pointer is already on the item, so
+    // auto-scrolling the list under it (which happens when hovering a partially-visible lower item)
+    // is jarring. Keyboard nav still scrolls to keep the highlight visible.
+    setFocusedOption(content, index, false, false);
   }
 }
 
