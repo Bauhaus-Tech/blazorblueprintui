@@ -57,6 +57,10 @@ export function parseFloatingConfig(json) {
     restoreFocusOnSelect: raw.restoreFocusOnSelect !== false,
     // Menu (DropdownMenu) arrow-key loop wrapping — opt-out, defaults true.
     menuLoop: raw.menuLoop !== false,
+    // Hover (Tooltip, P6c) show/hide delays in ms — JS applies them locally so the open/close is
+    // 0 round trips. Non-finite or negative values fall back to 0 (immediate) so setTimeout is safe.
+    showDelay: Number.isFinite(raw.showDelay) && raw.showDelay > 0 ? raw.showDelay : 0,
+    hideDelay: Number.isFinite(raw.hideDelay) && raw.hideDelay > 0 ? raw.hideDelay : 0,
     positioning: {
       placement: isNonEmptyString(positioning.placement) ? positioning.placement : 'bottom',
       offset: Number.isFinite(positioning.offset) ? positioning.offset : 4,

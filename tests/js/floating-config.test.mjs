@@ -109,3 +109,27 @@ test('closeOnSelect / restoreFocusOnSelect are opt-out, defaulting true', () => 
   assert.equal(cfg.closeOnSelect, false);
   assert.equal(cfg.restoreFocusOnSelect, false);
 });
+
+test('hover show/hide delays parse for Tooltip and default to 0', () => {
+  // Tooltip (P6c): JS owns the hover open/close and applies the delays locally, so they ride the blob.
+  const withDelays = parseFloatingConfig(JSON.stringify({
+    portalId: 'tooltip-portal-1', kind: 'tooltip', trigger: 'hover',
+    showDelay: 300, hideDelay: 120
+  }));
+  assert.equal(withDelays.showDelay, 300);
+  assert.equal(withDelays.hideDelay, 120);
+
+  // Omitted → 0 (immediate). Non-finite / negative values fall back to 0 rather than break setTimeout.
+  const noDelays = parseFloatingConfig(JSON.stringify({
+    portalId: 'tooltip-portal-2', kind: 'tooltip', trigger: 'hover'
+  }));
+  assert.equal(noDelays.showDelay, 0);
+  assert.equal(noDelays.hideDelay, 0);
+
+  const badDelays = parseFloatingConfig(JSON.stringify({
+    portalId: 'tooltip-portal-3', kind: 'tooltip', trigger: 'hover',
+    showDelay: -5, hideDelay: 'soon'
+  }));
+  assert.equal(badDelays.showDelay, 0);
+  assert.equal(badDelays.hideDelay, 0);
+});

@@ -25,6 +25,9 @@ import './command-filter.js';
 
 // portalId -> parsed config, for every portal the engine currently holds open.
 const openPortals = new Map();
+// portalId -> { openTimer, closeTimer } for hover triggers (Tooltip, P6c). The delays run JS-side
+// so a hover open/close is zero round trips; entering cancels a pending close and vice versa.
+const hoverTimers = new Map();
 // portalId -> cleanups the manager itself owns (e.g. the standalone Escape listener). The
 // shared open/close core owns click-outside / keyboard / autoUpdate cleanups separately.
 const managerCleanups = new Map();
@@ -278,7 +281,10 @@ async function openPortal(config, initialFocus = null) {
 
   openPortals.set(config.portalId, config);
 
-  if (trigger) {
+  // A hover trigger (Tooltip) is not a disclosure control and, in a composite trigger, shares its
+  // element with a click portal that owns aria-expanded/data-state — so the tooltip must not write
+  // them (it would announce a false "expanded" and clobber the click portal's markers).
+  if (trigger && config.trigger !== 'hover') {
     trigger.setAttribute('aria-expanded', 'true');
     trigger.setAttribute('data-state', 'open');
   }
@@ -293,6 +299,10 @@ async function openPortal(config, initialFocus = null) {
 function closePortal(portalId, reason = 'programmatic') {
   const config = openPortals.get(portalId) ?? null;
 
+  // A close settles any pending hover timers for this portal (the open we might have been waiting
+  // on is moot; the close we might have scheduled is happening now).
+  clearHoverTimers(portalId);
+
   // Idempotent JS-side teardown — safe even if the portal is already closed.
   closeFloating(portalId);
   runManagerCleanups(portalId);
@@ -304,7 +314,8 @@ function closePortal(portalId, reason = 'programmatic') {
   openPortals.delete(portalId);
 
   const trigger = config.triggerId ? document.getElementById(config.triggerId) : null;
-  if (trigger) {
+  // See openPortal: a hover trigger owns neither aria-expanded nor data-state.
+  if (trigger && config.trigger !== 'hover') {
     trigger.setAttribute('aria-expanded', 'false');
     trigger.setAttribute('data-state', 'closed');
   }
@@ -324,6 +335,12 @@ function closePortal(portalId, reason = 'programmatic') {
 const RESTORING_REASONS = new Set(['escape', 'restore']);
 
 function shouldRestoreFocus(reason, config) {
+  // A hover portal (Tooltip) never pulls focus to its trigger: a keyboard open already has focus on
+  // the trigger (a restore would be a no-op), while a mouse open has focus elsewhere — restoring on an
+  // Escape then would yank it off whatever the user is actually using. Both cases: leave focus alone.
+  if (config.trigger === 'hover') {
+    return false;
+  }
   if (reason === 'select') {
     return config.restoreFocusOnSelect;
   }
@@ -395,6 +412,22 @@ function onDocumentKeydown(e) {
   if (!target || !target.closest) {
     return;
   }
+
+  // Escape dismisses any open hover portal (Tooltip, P6c) — APG: a tooltip is dismissible with
+  // Escape even while its trigger holds focus. Hover triggers carry data-bb-trigger-hover, not the
+  // click markers the lookup below keys on, so this must run first.
+  if (e.key === 'Escape') {
+    const hoverPortals = [];
+    for (const [portalId, config] of openPortals) {
+      if (config.trigger === 'hover') {
+        hoverPortals.push(portalId);
+      }
+    }
+    for (const portalId of hoverPortals) {
+      closePortal(portalId, 'escape');
+    }
+  }
+
   const trigger = target.closest('[data-bb-trigger-click], [data-bb-trigger]');
   if (!trigger || isDisabled(trigger)) {
     return;
@@ -475,6 +508,133 @@ function onDocumentMouseover(e) {
   const index = getEnabledOptions(content).indexOf(option);
   if (index >= 0) {
     setFocusedOption(content, index);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Hover triggers (§2.2, P6c) — Tooltip. A single element carries data-bb-trigger-hover; it may
+// ALSO carry data-bb-trigger-click for an ancestor (composite trigger, e.g. a DropdownMenu button
+// wrapped in a Tooltip), each wiring its portal independently. Open/close delays run JS-side so the
+// tooltip is 0 round trips; mouse-enter/focus opens after showDelay, mouse-leave/blur closes after
+// hideDelay, and entering during a pending close (or leaving during a pending open) cancels it.
+// ---------------------------------------------------------------------------
+
+function hoverTriggerPortalId(el) {
+  if (!el || !el.closest) {
+    return null;
+  }
+  const match = el.closest('[data-bb-trigger-hover]');
+  return match ? match.getAttribute('data-bb-trigger-hover') : null;
+}
+
+function clearHoverTimers(portalId) {
+  const timers = hoverTimers.get(portalId);
+  if (!timers) {
+    return;
+  }
+  if (timers.openTimer) {
+    clearTimeout(timers.openTimer);
+  }
+  if (timers.closeTimer) {
+    clearTimeout(timers.closeTimer);
+  }
+  hoverTimers.delete(portalId);
+}
+
+// Store the portal's timers only while at least one is live; otherwise drop the entry so the map
+// never accumulates empty {} records (e.g. after an immediate open/close with no delay).
+function commitHoverTimers(portalId, timers) {
+  if (timers.openTimer || timers.closeTimer) {
+    hoverTimers.set(portalId, timers);
+  } else {
+    hoverTimers.delete(portalId);
+  }
+}
+
+function scheduleHoverOpen(config) {
+  const timers = hoverTimers.get(config.portalId) ?? {};
+  // Re-entering cancels a pending close.
+  if (timers.closeTimer) {
+    clearTimeout(timers.closeTimer);
+    timers.closeTimer = null;
+  }
+  // Already open or already scheduled to open — nothing to do.
+  if (openPortals.has(config.portalId) || timers.openTimer) {
+    commitHoverTimers(config.portalId, timers);
+    return;
+  }
+  const delay = config.showDelay ?? 0;
+  if (delay <= 0) {
+    commitHoverTimers(config.portalId, timers);
+    openPortal(config);
+    return;
+  }
+  timers.openTimer = setTimeout(() => {
+    const t = hoverTimers.get(config.portalId) ?? {};
+    t.openTimer = null;
+    commitHoverTimers(config.portalId, t);
+    openPortal(config);
+  }, delay);
+  commitHoverTimers(config.portalId, timers);
+}
+
+function scheduleHoverClose(config) {
+  const timers = hoverTimers.get(config.portalId) ?? {};
+  // Leaving cancels a pending open.
+  if (timers.openTimer) {
+    clearTimeout(timers.openTimer);
+    timers.openTimer = null;
+  }
+  // Not open (and no open pending) — nothing to close.
+  if (!openPortals.has(config.portalId)) {
+    commitHoverTimers(config.portalId, timers);
+    return;
+  }
+  const delay = config.hideDelay ?? 0;
+  if (delay <= 0) {
+    commitHoverTimers(config.portalId, timers);
+    closePortal(config.portalId, 'hover-out');
+    return;
+  }
+  timers.closeTimer = setTimeout(() => {
+    const t = hoverTimers.get(config.portalId) ?? {};
+    t.closeTimer = null;
+    commitHoverTimers(config.portalId, t);
+    closePortal(config.portalId, 'hover-out');
+  }, delay);
+  commitHoverTimers(config.portalId, timers);
+}
+
+function onHoverEnter(e) {
+  const portalId = hoverTriggerPortalId(e.target);
+  if (!portalId) {
+    return;
+  }
+  const trigger = e.target.closest('[data-bb-trigger-hover]');
+  if (isDisabled(trigger)) {
+    return;
+  }
+  const config = readConfigById(portalId);
+  if (config) {
+    scheduleHoverOpen(config);
+  }
+}
+
+function onHoverLeave(e) {
+  const trigger = e.target && e.target.closest ? e.target.closest('[data-bb-trigger-hover]') : null;
+  if (!trigger) {
+    return;
+  }
+  // mouseout/focusout fire when moving between descendants of the trigger — ignore those; only a
+  // move to somewhere OUTSIDE the trigger subtree counts as leaving.
+  const related = e.relatedTarget;
+  if (related && trigger.contains(related)) {
+    return;
+  }
+  const portalId = trigger.getAttribute('data-bb-trigger-hover');
+  const config = readConfigById(portalId) ?? openPortals.get(portalId);
+  if (config) {
+    scheduleHoverClose(config);
   }
 }
 
@@ -618,6 +778,12 @@ function installListeners() {
   document.addEventListener('click', onDocumentClick, true);
   document.addEventListener('keydown', onDocumentKeydown, true);
   document.addEventListener('mouseover', onDocumentMouseover, true);
+  // Hover triggers (Tooltip, P6c). mouseover/focusin open; mouseout/focusout close. focusin/focusout
+  // (not focus/blur) bubble, so they delegate from document like the rest.
+  document.addEventListener('mouseover', onHoverEnter, true);
+  document.addEventListener('mouseout', onHoverLeave, true);
+  document.addEventListener('focusin', onHoverEnter, true);
+  document.addEventListener('focusout', onHoverLeave, true);
 }
 
 // ---------------------------------------------------------------------------

@@ -48,4 +48,16 @@ public sealed record FloatingConfig
 
     /// <summary>Whether selecting an item returns focus to the trigger. Default true.</summary>
     public bool RestoreFocusOnSelect { get; init; } = true;
+
+    /// <summary>
+    /// For <c>hover</c> triggers (Tooltip): milliseconds to wait after mouse-enter/focus before
+    /// opening. JS applies the delay locally so the open is zero round trips. Default 0 (immediate).
+    /// </summary>
+    public int ShowDelay { get; init; }
+
+    /// <summary>
+    /// For <c>hover</c> triggers (Tooltip): milliseconds to wait after mouse-leave/blur before
+    /// closing. JS applies the delay locally so the close is zero round trips. Default 0 (immediate).
+    /// </summary>
+    public int HideDelay { get; init; }
 }

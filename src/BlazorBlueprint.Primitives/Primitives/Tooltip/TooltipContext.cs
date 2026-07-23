@@ -22,6 +22,16 @@ public class TooltipState
     /// The placement position for the tooltip.
     /// </summary>
     public string Placement { get; set; } = "top";
+
+    /// <summary>
+    /// Milliseconds to wait after hover/focus before showing the tooltip. JS-owned delay (P6c).
+    /// </summary>
+    public int ShowDelay { get; set; }
+
+    /// <summary>
+    /// Milliseconds to wait after leave/blur before hiding the tooltip. JS-owned delay (P6c).
+    /// </summary>
+    public int HideDelay { get; set; }
 }
 
 /// <summary>
@@ -56,6 +66,35 @@ public class TooltipContext : PrimitiveContextWithEvents<TooltipState>
     /// Gets the scoped ID for the tooltip content.
     /// </summary>
     public string TooltipId => GetScopedId("content");
+
+    /// <summary>
+    /// Gets the DOM id of the JS-owned floating portal wrapper (P6c). Single id source shared by the
+    /// trigger (its <c>data-bb-trigger-hover</c> marker) and the content (its <c>BbFloatingPortal</c>),
+    /// mirroring <c>PopoverContext.PortalId</c>.
+    /// </summary>
+    public string PortalId => $"tooltip-portal-{TooltipId}";
+
+    /// <summary>
+    /// Gets the JS-owned show delay in milliseconds (P6c).
+    /// </summary>
+    public int ShowDelay => State.ShowDelay;
+
+    /// <summary>
+    /// Gets the JS-owned hide delay in milliseconds (P6c).
+    /// </summary>
+    public int HideDelay => State.HideDelay;
+
+    /// <summary>
+    /// Sets the JS-owned hover show/hide delays (P6c). Called by the root <see cref="BbTooltip"/> from
+    /// its delay parameters so the content can serialize them into the config blob JS reads.
+    /// </summary>
+    /// <param name="showDelay">Milliseconds before showing on hover/focus.</param>
+    /// <param name="hideDelay">Milliseconds before hiding on leave/blur.</param>
+    public void SetDelays(int showDelay, int hideDelay)
+    {
+        State.ShowDelay = showDelay;
+        State.HideDelay = hideDelay;
+    }
 
     /// <summary>
     /// Signals intent to open the tooltip (without immediately updating IsOpen).

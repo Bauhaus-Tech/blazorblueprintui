@@ -20,6 +20,8 @@ internal sealed class FloatingConfigBlob
     public bool CloseOnSelect { get; init; } = true;
     public bool RestoreFocusOnSelect { get; init; } = true;
     public bool MenuLoop { get; init; } = true;
+    public int ShowDelay { get; init; }
+    public int HideDelay { get; init; }
     public FloatingPositioningBlob Positioning { get; init; } = new();
     public FloatingBehaviorsBlob Behaviors { get; init; } = new();
 }
