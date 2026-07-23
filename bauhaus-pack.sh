@@ -32,6 +32,5 @@ pack_project src/BlazorBlueprint.Icons.Heroicons/BlazorBlueprint.Icons.Heroicons
 pack_project src/BlazorBlueprint.Icons.Lucide/BlazorBlueprint.Icons.Lucide.csproj
 pack_project src/BlazorBlueprint.Primitives/BlazorBlueprint.Primitives.csproj
 
-# Components uses stable PackageReferences while packing, rather than local project references.
-pack_project src/BlazorBlueprint.Components/BlazorBlueprint.Components.csproj \
-  -p:UsePackageReferences=true
+# Components uses local ProjectReferences so the generated package set is self-contained.
+pack_project src/BlazorBlueprint.Components/BlazorBlueprint.Components.csproj
