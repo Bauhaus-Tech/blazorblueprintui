@@ -3,6 +3,7 @@
 @* Styled TooltipContent - wrapper with shadcn Tailwind classes *@
 <BlazorBlueprint.Primitives.Tooltip.BbTooltipContent class="@CssClass"
                                                   Side="@Side"
+                                                  Flip="@Flip"
                                                   Align="@Align"
                                                   Offset="@Offset">
     @ChildContent
@@ -48,6 +49,13 @@
     /// </summary>
     [Parameter]
     public int Offset { get; set; } = 8;
+
+    /// <summary>
+    /// Whether the tooltip may flip to the opposite side when its placement lacks space.
+    /// Default is <c>true</c>. Set <c>false</c> to pin it (e.g. always below).
+    /// </summary>
+    [Parameter]
+    public bool Flip { get; set; } = true;
 
     /// <summary>
     /// Whether to show a directional arrow pointing toward the trigger element.

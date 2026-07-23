@@ -23,9 +23,18 @@ namespace BlazorBlueprint.Components;
 /// </example>
 public partial class BbDateTimePicker : ComponentBase
 {
+    /// <summary>
+    /// Gets or sets how the popover chooses its side. <see cref="FloatingFlipBehavior.Auto"/> (default)
+    /// opens below and flips up when space is tight; <see cref="FloatingFlipBehavior.BottomOnly"/> pins
+    /// it below (recommended on cramped/mobile viewports so it can't flip off the top of the page).
+    /// </summary>
+    [Parameter]
+    public FloatingFlipBehavior FlipBehavior { get; set; } = FloatingFlipBehavior.Auto;
+
+    private PopoverSide _flipSide => FlipBehavior.Resolve().Side;
+    private bool _flipEnabled => FlipBehavior.Resolve().Flip;
+
     private bool _isOpen;
-    private BbCalendar? _calendar;
-    private bool _focusDone;
     private int _internalHour;
     private int _internalMinute;
     private int _internalSecond;
@@ -208,30 +217,21 @@ public partial class BbDateTimePicker : ComponentBase
         }
     }
 
+    private int _calendarViewKey;
+
     private void HandleOpenChanged(bool isOpen)
     {
-        _isOpen = isOpen;
-
-        // Re-arm focus-on-open every time the popover opens, so the active day is
-        // focused again on the next open regardless of how the previous one closed.
+        // The active day is focused JS-side via data-autofocus on reveal — no interop here.
+        // The content stays mounted (ForceMount), so bump the calendar's @key on each open to
+        // recreate it with its month reset to the selected date — a state-driven reset that
+        // replaces the mount/unmount reset ForceMount removed. Month navigation is preserved
+        // while open (the key is stable until the next open).
         if (isOpen)
         {
-            _focusDone = false;
-        }
-    }
-
-    private async Task HandleContentReady()
-    {
-        // Move focus into the calendar once the popover is positioned, so the active
-        // day is focused and arrow-key navigation works immediately on open. Guard so
-        // a repositioning re-fire doesn't yank focus back from where the user navigated.
-        if (_focusDone || _calendar is null)
-        {
-            return;
+            _calendarViewKey++;
         }
 
-        _focusDone = true;
-        await _calendar.FocusActiveDayAsync();
+        _isOpen = isOpen;
     }
 
     private async Task SetValue(DateTime? value)

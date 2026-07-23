@@ -1,0 +1,18 @@
+<BbDropdownMenu>
+    <BbDropdownMenuTrigger AsChild="false" Class="... w-72">
+        Wide Trigger — Match Width
+    </BbDropdownMenuTrigger>
+    <BbDropdownMenuContent MatchTriggerWidth="true">
+        <BbDropdownMenuLabel>Toolbars</BbDropdownMenuLabel>
+        <BbDropdownMenuSeparator />
+        <BbDropdownMenuCheckboxItem @bind-Checked="statusBar">
+            Status Bar
+        </BbDropdownMenuCheckboxItem>
+        <BbDropdownMenuCheckboxItem @bind-Checked="activityBar">
+            Activity Bar
+        </BbDropdownMenuCheckboxItem>
+        <BbDropdownMenuCheckboxItem @bind-Checked="minimap">
+            Minimap
+        </BbDropdownMenuCheckboxItem>
+    </BbDropdownMenuContent>
+</BbDropdownMenu>

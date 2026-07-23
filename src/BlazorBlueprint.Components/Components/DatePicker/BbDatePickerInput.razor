@@ -88,10 +88,10 @@
         "inline-flex h-full items-center justify-center px-3 text-muted-foreground",
         "hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         "disabled:pointer-events-none",
-        // Mirror the pointer-events guard trigger buttons apply while the popover is
-        // open, so one click can't close it via click-outside and immediately re-open it.
-        // Scoped to the toggle only — the input must stay editable while open.
-        TriggerContext is { IsOpen: true, SuppressPointerEventsWhenOpen: true } ? "pointer-events-none" : null
+        // Guard the toggle while the popover is open so one click can't close it via click-outside
+        // and immediately re-open it. Scoped to the toggle only — the input must stay editable while
+        // open. This is a still-C# (non-JS-owned) compound trigger, so it keys on the C# open state.
+        TriggerContext?.IsOpen == true ? "pointer-events-none" : null
     );
 
     private async Task HandleChange(ChangeEventArgs args)

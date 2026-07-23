@@ -47,9 +47,39 @@ namespace BlazorBlueprint.Components;
 /// &lt;/Combobox&gt;
 /// </code>
 /// </example>
-public partial class BbCombobox<TValue> : ComponentBase
+public partial class BbCombobox<TValue> : ComponentBase, IAsyncDisposable
 {
     [Inject] private IBbLocalizer Localizer { get; set; } = default!;
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+
+    private const string ManagerModulePath = "./_content/BlazorBlueprint.Primitives/js/primitives/floating-manager.js";
+
+    // ── P3b: JS-owned selection plumbing (Options mode) ────────────────────
+    // The portal id, surfaced by the shared PopoverContent, so the downward push can address the
+    // JS engine. Stable value keys (index-based) map back to options on a valueChanged notify.
+    private string? _portalId;
+    private readonly Dictionary<string, SelectOption<TValue>> _optionByKey = new(StringComparer.Ordinal);
+    // The Value captured at first render — the frozen source for the initial data-bb-selected marker
+    // (§298). JS owns the marker after mount; C# never re-renders it from live Value.
+    private bool _initialValueCaptured;
+    private TValue? _initialValue;
+    // Frozen trigger-label baseline captured at first render (§1.2). C# emits these constants
+    // forever so a re-render never clobbers what JS wrote; JS owns the live label thereafter and the
+    // downward push reconciles programmatic changes.
+    private string? _frozenDisplayText;
+    private string _frozenPlaceholderShown = "true";
+    // Whether selection is JS-owned: Options mode AND local filtering. External-search Combobox
+    // (SearchQueryChanged wired → PassthroughFilter) keeps the C#-owned selection path end to end,
+    // so JS must NOT also own it — otherwise a click fires both paths (double selection + checkmark
+    // clobber). Mirrors the plan's rule that the JS listeners skip external mode (§294).
+    private bool _jsOwnedSelection;
+    // Value-comparison echo-guard for the downward push (§2.7): what JS currently reflects. A notify
+    // sets it (JS already applied the change); any other divergence pushes down to JS exactly once.
+    private TValue? _lastReflectedValue;
+    private bool _applyingNotification;
+    private IJSObjectReference? _managerModule;
+
+    private string ItemKey(int index) => $"{Id}-opt-{index}";
 
     private FieldIdentifier _fieldIdentifier;
     private EditContext? _editContext;
@@ -243,6 +273,17 @@ public partial class BbCombobox<TValue> : ComponentBase
     public bool MatchTriggerWidth { get; set; }
 
     /// <summary>
+    /// Gets or sets how the dropdown chooses its side. <see cref="FloatingFlipBehavior.Auto"/> (default)
+    /// opens below and flips up when space is tight; <see cref="FloatingFlipBehavior.BottomOnly"/> pins
+    /// it below (recommended on cramped/mobile viewports so it can't flip off the top of the page).
+    /// </summary>
+    [Parameter]
+    public FloatingFlipBehavior FlipBehavior { get; set; } = FloatingFlipBehavior.Auto;
+
+    private PopoverSide _flipSide => FlipBehavior.Resolve().Side;
+    private bool _flipEnabled => FlipBehavior.Resolve().Flip;
+
+    /// <summary>
     /// Gets or sets the callback invoked when the user scrolls near the bottom of the dropdown list.
     /// Use this to load additional items for infinite scroll scenarios (e.g. paging through large datasets).
     /// </summary>
@@ -272,24 +313,28 @@ public partial class BbCombobox<TValue> : ComponentBase
     /// Gets or sets CSS classes applied to the trigger when the dropdown is open.
     /// Default is <c>"bg-accent text-accent-foreground"</c>.
     /// Set to <c>null</c> or empty to disable the active style.
+    /// The <b>default</b> accent is applied via a <c>data-[state=open]:</c> variant keyed on the
+    /// JS-owned trigger <c>data-state</c> (P6), so it appears instantly with the 0-RTT open; a
+    /// <b>custom</b> value stays C# state-driven (may lag one round trip under high latency).
     /// </summary>
     [Parameter]
-    public string? ActiveClass { get; set; } = "bg-accent text-accent-foreground";
+    public string? ActiveClass { get; set; } = DefaultActiveClass;
+
+    private const string DefaultActiveClass = "bg-accent text-accent-foreground";
+    private const string DefaultActiveStateClass =
+        "data-[state=open]:bg-accent data-[state=open]:text-accent-foreground";
+
+    // Default accent → instant/freeze-safe CSS variant; custom accent → C# state-driven (may lag one
+    // round trip); null/empty → disabled. Preserves ActiveClass's existing contracts.
+    private string? ActiveStateClass =>
+        ActiveClass == DefaultActiveClass ? DefaultActiveStateClass
+        : _isOpen && !string.IsNullOrEmpty(ActiveClass) ? ActiveClass
+        : null;
 
     /// <summary>
     /// Tracks whether the popover is currently open.
     /// </summary>
     private bool _isOpen { get; set; }
-
-    /// <summary>
-    /// Reference to the CommandInput for focus management.
-    /// </summary>
-    private BbCommandInput? _commandInputRef;
-
-    /// <summary>
-    /// Tracks whether focus has been done for the current open.
-    /// </summary>
-    private bool _focusDone;
 
     /// <summary>
     /// Whether the next controlled close should return focus to the trigger. Set true on
@@ -310,11 +355,6 @@ public partial class BbCombobox<TValue> : ComponentBase
     private string Id { get; set; } = $"combobox-{Guid.NewGuid():N}";
 
     /// <summary>
-    /// Gets whether the popover is currently open.
-    /// </summary>
-    private bool GetIsOpen() => _isOpen;
-
-    /// <summary>
     /// Validates required parameters.
     /// </summary>
     protected override void OnParametersSet()
@@ -325,9 +365,38 @@ public partial class BbCombobox<TValue> : ComponentBase
         // Filter out null options for safety (Options mode only)
         Options = Options?.Where(o => o != null);
 
+        // P3b: capture the frozen initial Value once (the source for data-bb-selected) and seed the
+        // echo-guard so the initial frozen markers need no downward push.
+        if (!_initialValueCaptured)
+        {
+            _initialValueCaptured = true;
+            _initialValue = Value;
+            _lastReflectedValue = Value;
+            // Lock the frozen label baseline. Options-mode display text resolves synchronously from
+            // Options, so first render is a correct baseline; JS owns the label from here.
+            _frozenDisplayText = SelectedDisplayText;
+            _frozenPlaceholderShown = Value is null ? "true" : "false";
+        }
+
+        // Rebuild the value-key registry from the same sequence the @foreach renders, so a
+        // valueChanged notify resolves its key back to the option (and the downward push finds it).
+        _optionByKey.Clear();
+        if (Options is not null)
+        {
+            var i = 0;
+            foreach (var option in Options)
+            {
+                _optionByKey[ItemKey(i)] = option;
+                i++;
+            }
+        }
+
         // When the consumer handles filtering externally via SearchQueryChanged,
         // bypass the Command's internal text filter to avoid double-filtering and race conditions.
         _filterFunction = SearchQueryChanged.HasDelegate ? PassthroughFilter : null;
+
+        // JS owns selection only for local (non-external) Options mode.
+        _jsOwnedSelection = Options is not null && !SearchQueryChanged.HasDelegate;
 
         if (CascadedEditContext != null && ValueExpression != null)
         {
@@ -380,39 +449,9 @@ public partial class BbCombobox<TValue> : ComponentBase
     }
 
     /// <summary>
-    /// Handles the popover content ready event to focus the search input.
-    /// This is called when the popover is fully positioned and visible.
-    /// </summary>
-    private async Task HandleContentReady()
-    {
-        // Guard against multiple calls per open
-        if (_focusDone)
-        {
-            return;
-        }
-
-        _focusDone = true;
-
-        if (_commandInputRef == null)
-        {
-            return;
-        }
-
-        try
-        {
-            // Small delay to let browser finish processing DOM changes
-            await Task.Delay(50);
-            await _commandInputRef.FocusAsync();
-        }
-        catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException)
-        {
-            // Expected during circuit disconnect or disposal
-        }
-    }
-
-    /// <summary>
     /// Handles the open state change of the popover.
-    /// Resets focus tracking and search query when the popover closes.
+    /// Resets search query when the popover closes.
+    /// The search input is focused JS-side on reveal via <c>data-autofocus</c> — no interop here.
     /// </summary>
     /// <param name="isOpen">Whether the popover is now open.</param>
     private async Task HandleOpenChanged(bool isOpen)
@@ -426,8 +465,6 @@ public partial class BbCombobox<TValue> : ComponentBase
         }
         if (!isOpen)
         {
-            _focusDone = false; // Reset for next open
-
             // Reset search query and notify the consumer so it can reload
             // the default dataset (e.g. initial top-N results) for the next open.
             SearchQuery = string.Empty;
@@ -470,7 +507,103 @@ public partial class BbCombobox<TValue> : ComponentBase
         // next Tab restarts from the top of the document).
         _restoreFocusOnClose = true;
         _isOpen = false;
-        // Note: _focusDone is reset by HandleOpenChanged
+    }
+
+    /// <summary>
+    /// JS→C# value bridge (P3b, §2.7): the floating engine raises this on a <c>valueChanged</c>
+    /// notify for Options-mode selection. JS has already updated the item markers, the trigger label
+    /// and closed the panel; C# mirrors the authoritative result (the clicked item's key, or
+    /// <c>null</c> to clear). The echo-guard is primed so the resulting re-render pushes nothing back.
+    /// </summary>
+    private async Task HandleValueNotified(string? key)
+    {
+        _applyingNotification = true;
+        try
+        {
+            TValue? newValue;
+            if (key != null && _optionByKey.TryGetValue(key, out var option))
+            {
+                newValue = option.Value;
+                _selectedDisplayTextCache = option.Text;
+            }
+            else
+            {
+                newValue = default;
+                _selectedDisplayTextCache = null;
+            }
+
+            Value = newValue;
+            await ValueChanged.InvokeAsync(newValue);
+
+            if (_editContext != null && ValueExpression != null && _fieldIdentifier.FieldName != null)
+            {
+                _editContext.NotifyFieldChanged(_fieldIdentifier);
+            }
+
+            // JS already closed the panel on select; keep C# open-state in sync.
+            _isOpen = false;
+        }
+        finally
+        {
+            _lastReflectedValue = Value;
+            _applyingNotification = false;
+        }
+    }
+
+    /// <summary>
+    /// Downward push (P3b, §2.7): when Value diverges from what JS reflects — an external change
+    /// (form reset, programmatic set), never a JS notify — reconcile the JS-owned markers and label
+    /// with one fire-and-forget <c>applyValueState</c>. A no-op when they already agree.
+    /// </summary>
+    private async Task MaybePushValueStateAsync()
+    {
+        if (!_jsOwnedSelection || _applyingNotification || _portalId == null)
+        {
+            return;
+        }
+        if (EqualityComparer<TValue?>.Default.Equals(Value, _lastReflectedValue))
+        {
+            return;
+        }
+
+        string? key = null;
+        string? label = null;
+        if (Value is not null)
+        {
+            foreach (var kv in _optionByKey)
+            {
+                if (EqualityComparer<TValue>.Default.Equals(kv.Value.Value, Value))
+                {
+                    key = kv.Key;
+                    label = kv.Value.Text;
+                    break;
+                }
+            }
+
+            if (key == null)
+            {
+                // Value has no matching option in the current set (e.g. filtered out) — leave JS as
+                // is; the cached display text still drives SelectedDisplayText on the C# side.
+                _lastReflectedValue = Value;
+                return;
+            }
+        }
+
+        _lastReflectedValue = Value;
+        try
+        {
+            _managerModule ??= await JS.InvokeAsync<IJSObjectReference>("import", ManagerModulePath);
+            await _managerModule.InvokeVoidAsync("applyValueState", _portalId, key, label);
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException or ObjectDisposedException)
+        {
+            // Circuit disconnect / module-load failure: JS self-heals on the next interaction.
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        await MaybePushValueStateAsync();
     }
 
     /// <summary>
@@ -479,6 +612,27 @@ public partial class BbCombobox<TValue> : ComponentBase
     /// <param name="option">The option to check.</param>
     /// <returns>True if the option is selected; otherwise, false.</returns>
     private bool IsSelected(SelectOption<TValue> option) => EqualityComparer<TValue>.Default.Equals(Value, option.Value);
+
+    /// <summary>
+    /// Disposes the imported floating-manager module reference used by the downward push.
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (_managerModule != null)
+        {
+            try
+            {
+                await _managerModule.DisposeAsync();
+            }
+            catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException or ObjectDisposedException)
+            {
+                // Expected during circuit disconnect.
+            }
+            _managerModule = null;
+        }
+
+        GC.SuppressFinalize(this);
+    }
 
     /// <summary>
     /// Gets the CSS class for the combobox container.
@@ -493,7 +647,7 @@ public partial class BbCombobox<TValue> : ComponentBase
         "transition-colors focus-visible:outline-none",
         "disabled:opacity-50 disabled:pointer-events-none",
         "border border-input bg-background hover:bg-accent hover:text-accent-foreground",
-        _isOpen ? ActiveClass : null,
+        ActiveStateClass,
         "h-10 px-3",
         string.IsNullOrWhiteSpace(Class) ? PopoverWidth : null,
         Class

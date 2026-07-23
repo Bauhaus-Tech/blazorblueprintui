@@ -25,8 +25,11 @@ public static class ServiceCollectionExtensions
         // Register PositioningService as scoped (component-specific state)
         services.AddScoped<IPositioningService, PositioningService>();
 
-        // Register DropdownManagerService as scoped (ensures only one dropdown open at a time per user session)
-        services.AddScoped<DropdownManagerService>();
+        // Register FloatingService as scoped (per-circuit JS module cache)
+        services.AddScoped<IFloatingService, FloatingService>();
+
+        // Register FloatingNotificationService as scoped (per-circuit dispatcher + DotNetObjectReference)
+        services.AddScoped<IFloatingNotificationService, FloatingNotificationService>();
 
         // Register KeyboardShortcutService as scoped (per user session for global keyboard shortcuts)
         services.AddScoped<IKeyboardShortcutService, KeyboardShortcutService>();

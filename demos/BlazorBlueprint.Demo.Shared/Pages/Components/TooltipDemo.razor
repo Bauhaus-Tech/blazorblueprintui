@@ -333,6 +333,40 @@
             <CodeBlock Source="Components/Tooltip/rich-content.txt" />
         </div>
 
+        <!-- Composite Trigger -->
+        <div class="space-y-4">
+            <div class="space-y-2">
+                <h2 class="text-2xl font-semibold">Composite Trigger</h2>
+                <p class="text-sm text-muted-foreground">
+                    One button can be both a tooltip trigger (hover) and a dropdown menu trigger (click),
+                    each wired independently. Hover shows the tooltip; click opens the menu — the two do not interfere.
+                </p>
+            </div>
+            <div class="flex gap-4">
+                <BbDropdownMenu>
+                    <BbDropdownMenuTrigger AsChild="true">
+                        <BbTooltip>
+                            <BbTooltipTrigger>
+                                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Icon">
+                                    <LucideIcon Name="ellipsis" Size="16" />
+                                </BbButton>
+                            </BbTooltipTrigger>
+                            <BbTooltipContent>
+                                More actions
+                            </BbTooltipContent>
+                        </BbTooltip>
+                    </BbDropdownMenuTrigger>
+                    <BbDropdownMenuContent>
+                        <BbDropdownMenuItem>Edit</BbDropdownMenuItem>
+                        <BbDropdownMenuItem>Duplicate</BbDropdownMenuItem>
+                        <BbDropdownMenuItem>Delete</BbDropdownMenuItem>
+                    </BbDropdownMenuContent>
+                </BbDropdownMenu>
+            </div>
+
+            <CodeBlock Source="Components/Tooltip/composite-trigger.txt" />
+        </div>
+
         <!-- Accessibility -->
         <AccessibilityList>
             <AriaAttributes>

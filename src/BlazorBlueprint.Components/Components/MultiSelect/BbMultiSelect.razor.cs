@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.JSInterop;
 using System.Collections.Generic;
 using System.Linq.Expressions;
+using System.Text.Json;
 
 namespace BlazorBlueprint.Components;
 
@@ -24,7 +25,6 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
     private DotNetObjectReference<BbMultiSelect<TValue>>? _dotNetRef;
     private ElementReference _searchInputRef;
     private bool _jsSetupDone;
-    private bool _focusDone;
 
     // ShouldRender tracking fields
     private bool _parametersChanged;
@@ -195,12 +195,37 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
     public bool MatchTriggerWidth { get; set; } = false;
 
     /// <summary>
+    /// Gets or sets how the dropdown chooses its side. <see cref="FloatingFlipBehavior.Auto"/> (default)
+    /// opens below and flips up when space is tight; <see cref="FloatingFlipBehavior.BottomOnly"/> pins
+    /// it below (recommended on cramped/mobile viewports so it can't flip off the top of the page).
+    /// </summary>
+    [Parameter]
+    public FloatingFlipBehavior FlipBehavior { get; set; } = FloatingFlipBehavior.Auto;
+
+    private PopoverSide _flipSide => FlipBehavior.Resolve().Side;
+    private bool _flipEnabled => FlipBehavior.Resolve().Flip;
+
+    /// <summary>
     /// Gets or sets CSS classes applied to the trigger when the dropdown is open.
     /// Default is <c>"bg-accent text-accent-foreground"</c>.
     /// Set to <c>null</c> or empty to disable the active style.
+    /// The <b>default</b> accent is applied via a <c>data-[state=open]:</c> variant keyed on the
+    /// JS-owned trigger <c>data-state</c> (P6), so it appears instantly with the 0-RTT open; a
+    /// <b>custom</b> value stays C# state-driven (may lag one round trip under high latency).
     /// </summary>
     [Parameter]
-    public string? ActiveClass { get; set; } = "bg-accent text-accent-foreground";
+    public string? ActiveClass { get; set; } = DefaultActiveClass;
+
+    private const string DefaultActiveClass = "bg-accent text-accent-foreground";
+    private const string DefaultActiveStateClass =
+        "data-[state=open]:bg-accent data-[state=open]:text-accent-foreground";
+
+    // Default accent → instant/freeze-safe CSS variant; custom accent → C# state-driven (may lag one
+    // round trip); null/empty → disabled. Preserves ActiveClass's existing contracts.
+    private string? ActiveStateClass =>
+        ActiveClass == DefaultActiveClass ? DefaultActiveStateClass
+        : _isOpen && !string.IsNullOrEmpty(ActiveClass) ? ActiveClass
+        : null;
 
     /// <summary>
     /// Gets or sets whether clicking outside the dropdown should close it.
@@ -241,6 +266,25 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
 
     private ElementReference _listboxScrollRef;
     private IJSObjectReference? _elementUtilsModule;
+
+    // ── P4a: JS-owned listbox interior (Options mode, non-external) ─────────
+    // JS owns filtering, keyboard nav and the checkbox toggle at 0 round trips. External-search and
+    // compositional MultiSelect keep the C# path (the delegated engine skips a non-"js" listbox).
+    private bool _jsOwned;
+    // The value keys (value.ToString()) selected at first render — the FROZEN source for each item's
+    // data-state. C# emits these constants forever so Blazor's diff no-ops and never clobbers what JS
+    // toggled; JS owns the live markers, and the value notify keeps C# Values in sync (§1.2).
+    private HashSet<string> _initialSelectedKeys = new(StringComparer.Ordinal);
+    private List<TValue> _initialSelectedValues = new();
+    private bool _initialSelectionCaptured;
+    private bool _engineImported;
+    private string? _portalId;
+    // Value-comparison echo-guard for the downward push (§2.7): the key set JS currently reflects. A
+    // notify sets it (JS already applied); any other divergence pushes down to JS exactly once.
+    private HashSet<string> _lastReflectedKeys = new(StringComparer.Ordinal);
+    private bool _applyingNotification;
+
+    private static string ItemKey(TValue value) => value?.ToString() ?? string.Empty;
 
     /// <summary>
     /// Tracks whether the popover is currently open.
@@ -359,6 +403,31 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
         // Filter out null options for safety (Options mode only)
         Options = Options?.Where(o => o != null);
 
+        // JS owns the listbox only for local (non-external) Options mode.
+        _jsOwned = Options is not null && !SearchQueryChanged.HasDelegate;
+
+        // JS resolves selection by value key (value.ToString()); if those keys collide — e.g. a
+        // reference TValue with no ToString() override, where every item shares the type name — a
+        // single toggle would super-select every colliding value. Fall back to the C# path (which
+        // keys on EqualityComparer<TValue>) so the migration stays behavior-preserving.
+        if (_jsOwned && Options is not null)
+        {
+            var keys = Options.Select(o => ItemKey(o.Value)).ToList();
+            if (keys.Distinct(StringComparer.Ordinal).Count() != keys.Count)
+            {
+                _jsOwned = false;
+            }
+        }
+
+        // Capture the frozen initial selection once (the source for each item's data-state marker).
+        if (!_initialSelectionCaptured)
+        {
+            _initialSelectionCaptured = true;
+            _initialSelectedValues = SelectedValues;
+            _initialSelectedKeys = new HashSet<string>(_initialSelectedValues.Select(ItemKey), StringComparer.Ordinal);
+            _lastReflectedKeys = new HashSet<string>(_initialSelectedKeys, StringComparer.Ordinal);
+        }
+
         // Clear handler caches when Options reference changes to avoid stale delegates
         if (!ReferenceEquals(_lastOptions, Options))
         {
@@ -375,46 +444,135 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        // Setup JS when popover opens
-        if (_isOpen && !_jsSetupDone)
+        // JS-owned mode (P4a): importing the module installs the delegated engine's document
+        // listeners (idempotent, once per circuit). No per-instance setup — the engine is delegated.
+        if (firstRender && _jsOwned && !_engineImported)
         {
-            _jsSetupDone = true;
-
+            _engineImported = true;
             try
             {
-                _multiSelectModule = await JSRuntime.InvokeAsync<IJSObjectReference>(
+                _multiSelectModule ??= await JSRuntime.InvokeAsync<IJSObjectReference>(
                     "import", "./_content/BlazorBlueprint.Components/js/multiselect.js");
-
-                _dotNetRef = DotNetObjectReference.Create(this);
-
-                await _multiSelectModule.InvokeVoidAsync(
-                    "setupMultiSelectInput",
-                    _searchInputRef,
-                    _dotNetRef,
-                    $"{Id}-search",
-                    $"{Id}-listbox");
             }
-            catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException)
+            catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException or JSException)
             {
-                // Expected during circuit disconnect
-                _jsSetupDone = false;
-                _dotNetRef?.Dispose();
-                _dotNetRef = null;
-            }
-            catch (InvalidOperationException)
-            {
-                // JS interop not available during prerendering
-                _jsSetupDone = false;
-                _dotNetRef?.Dispose();
-                _dotNetRef = null;
+                _engineImported = false;
             }
         }
-        // Cleanup JS when popover closes
-        else if (!_isOpen && _jsSetupDone)
+
+        // External mode keyboard wiring is torn down once the popover has closed (JS-owned mode
+        // never sets it up).
+        if (!_isOpen && _jsSetupDone)
         {
             await CleanupJsAsync();
         }
+
+        // Reconcile the JS-owned checkboxes to any C#-side selection change (clear, chip remove,
+        // programmatic Values). A no-op when JS already reflects the current selection (the toggle
+        // path primes the echo-guard).
+        await MaybePushValuesStateAsync();
     }
+
+    /// <summary>
+    /// JS→C# value bridge (P4a, §2.7): the delegated engine raises this on a toggle/select-all/clear
+    /// with the full set of checked value keys (a JSON array). C# mirrors the authoritative selection
+    /// into <see cref="Values"/>. The listbox markers are frozen so the resulting re-render never
+    /// clobbers what JS wrote.
+    /// </summary>
+    private async Task HandleValuesNotified(string? json)
+    {
+        if (string.IsNullOrEmpty(json))
+        {
+            return;
+        }
+
+        string[]? keys;
+        try
+        {
+            keys = JsonSerializer.Deserialize<string[]>(json);
+        }
+        catch (JsonException)
+        {
+            return;
+        }
+        if (keys is null)
+        {
+            return;
+        }
+
+        var keySet = new HashSet<string>(keys, StringComparer.Ordinal);
+        var selected = EffectiveOptions.Where(o => keySet.Contains(ItemKey(o.Value))).ToList();
+
+        _displayTextCache.Clear();
+        foreach (var option in selected.Where(o => o.Value is not null))
+        {
+            _displayTextCache[option.Value] = option.Text;
+        }
+
+        // Prime the echo-guard: JS already reflects this set, so the resulting re-render must not
+        // push it back down.
+        _applyingNotification = true;
+        try
+        {
+            await UpdateValues(selected.Select(o => o.Value).ToList());
+        }
+        finally
+        {
+            _lastReflectedKeys = keySet;
+            _applyingNotification = false;
+        }
+    }
+
+    /// <summary>
+    /// Downward push (P4a, §2.7): when the selection diverges from what JS reflects — a C#-side change
+    /// (footer/chip clear, chip remove, form reset, programmatic Values), never a JS notify —
+    /// reconcile the JS-owned checkboxes with one fire-and-forget <c>applyMultiSelectState</c>.
+    /// </summary>
+    private async Task MaybePushValuesStateAsync()
+    {
+        if (!_jsOwned || _applyingNotification || _portalId is null || _multiSelectModule is null)
+        {
+            return;
+        }
+
+        var currentKeys = new HashSet<string>(SelectedValues.Select(ItemKey), StringComparer.Ordinal);
+        if (currentKeys.SetEquals(_lastReflectedKeys))
+        {
+            return;
+        }
+        _lastReflectedKeys = currentKeys;
+
+        try
+        {
+            await _multiSelectModule.InvokeVoidAsync(
+                "applyMultiSelectState", _portalId, JsonSerializer.Serialize(currentKeys.ToArray()));
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException or JSException)
+        {
+            // Circuit disconnect / module-load failure: JS self-heals on the next interaction.
+        }
+    }
+
+    /// <summary>
+    /// The frozen initial select-all tri-state (from the initial selection) rendered as the JS-owned
+    /// select-all baseline; JS re-derives it from the DOM on open.
+    /// </summary>
+    private SelectAllState InitialSelectAllState()
+    {
+        var all = (Options ?? Enumerable.Empty<SelectOption<TValue>>()).ToList();
+        if (all.Count == 0)
+        {
+            return SelectAllState.None;
+        }
+        var checkedCount = all.Count(o => _initialSelectedKeys.Contains(ItemKey(o.Value)));
+        if (checkedCount == 0)
+        {
+            return SelectAllState.None;
+        }
+        return checkedCount == all.Count ? SelectAllState.All : SelectAllState.Indeterminate;
+    }
+
+    private bool InitiallyChecked(TValue value) => _initialSelectedKeys.Contains(ItemKey(value));
 
     private async Task CleanupJsAsync()
     {
@@ -430,21 +588,15 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
             }
         }
         _jsSetupDone = false;
-        _focusDone = false;
     }
 
     /// <summary>
     /// Handles the open state change of the popover.
-    /// Resets focus tracking when the popover closes.
     /// </summary>
     /// <param name="isOpen">Whether the popover is now open.</param>
     private void HandleOpenChanged(bool isOpen)
     {
         _isOpen = isOpen;
-        if (!isOpen)
-        {
-            _focusDone = false; // Reset for next open
-        }
     }
 
     /// <summary>
@@ -501,28 +653,41 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
     private async Task HandleClickOutside() => await CloseCore(restoreFocus: false);
 
     /// <summary>
-    /// Handles the popover content ready event to focus the search input.
-    /// This is called when the popover is fully positioned and visible.
+    /// Wires the search input's keyboard navigation once the popover content is positioned
+    /// and in the DOM. Runs on content-ready (not OnAfterRenderAsync) so <c>_searchInputRef</c>
+    /// resolves to a real element. Focus itself is zero-interop via <c>data-autofocus</c> on
+    /// the input. The module is cached per component (<c>??=</c>) so reopening never re-imports.
     /// </summary>
     private async Task HandleContentReady()
     {
-        // Guard against multiple calls per open
-        if (_focusDone)
+        // JS-owned mode uses the delegated engine (installed on import), not per-instance keyboard
+        // wiring — the input has no dotNet callbacks to set up.
+        if (_jsOwned || _jsSetupDone)
         {
             return;
         }
 
-        _focusDone = true;
+        _jsSetupDone = true;
 
         try
         {
-            // Small delay to let browser finish processing DOM changes
-            await Task.Delay(50);
-            await _searchInputRef.FocusAsync();
+            _multiSelectModule ??= await JSRuntime.InvokeAsync<IJSObjectReference>(
+                "import", "./_content/BlazorBlueprint.Components/js/multiselect.js");
+
+            _dotNetRef ??= DotNetObjectReference.Create(this);
+
+            await _multiSelectModule.InvokeVoidAsync(
+                "setupMultiSelectInput",
+                _searchInputRef,
+                _dotNetRef,
+                $"{Id}-search",
+                $"{Id}-listbox");
         }
-        catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException)
+        catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException or InvalidOperationException or JSException)
         {
-            // Expected during circuit disconnect or disposal
+            // JS interop unavailable (circuit disconnect, disposal, prerendering) or the JS
+            // setup call itself failed — reset so the next open retries.
+            _jsSetupDone = false;
         }
     }
 
@@ -839,7 +1004,7 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
         "transition-colors focus-visible:outline-none",
         "disabled:opacity-50 disabled:pointer-events-none",
         "border border-input bg-background hover:bg-accent hover:text-accent-foreground",
-        _isOpen ? ActiveClass : null,
+        ActiveStateClass,
         // Single-line keeps a fixed height so wrapping tags can't grow the trigger; the default
         // uses a min-height so the trigger expands to fit tags that wrap onto further rows.
         SingleLine ? "h-10 px-3 py-1.5" : "min-h-10 px-3 py-1.5",
@@ -868,6 +1033,22 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
         "ml-0.5 rounded-full outline-none hover:bg-secondary-foreground/20";
 
     /// <summary>
+    /// The chip badge class for JS-owned mode (P4b). Replicates the Secondary BbBadge output so the
+    /// clone template and the frozen C# snapshot are structurally identical (the documented template
+    /// duplication trade-off).
+    /// </summary>
+    private string ChipBadgeClass => ClassNames.cn(
+        "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold",
+        "border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/80",
+        TagBadgeClass);
+
+    /// <summary>
+    /// The frozen initial "+N more" overflow count for the JS-owned chips. A non-positive
+    /// MaxDisplayTags means "no cap" (show all, no overflow), matching the JS chipOverflowCount.
+    /// </summary>
+    private int InitialOverflow => MaxDisplayTags > 0 ? Math.Max(0, _initialSelectedValues.Count - MaxDisplayTags) : 0;
+
+    /// <summary>
     /// Gets the CSS class for the dropdown item.
     /// </summary>
     internal static string ItemCssClass =>
@@ -880,7 +1061,9 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
     /// Uses data-state attribute from Checkbox primitive for checked/unchecked/indeterminate styling.
     /// </summary>
     internal static string CheckboxCssClass =>
-        "h-4 w-4 shrink-0 rounded-sm border border-primary flex items-center justify-center " +
+        // `group` so the always-rendered check/minus icons can CSS-key their visibility on this
+        // checkbox's data-state (P4a §1.5.2) instead of a C# @if that would recreate the node.
+        "group h-4 w-4 shrink-0 rounded-sm border border-primary flex items-center justify-center " +
         "focus-visible:outline-none " +
         "disabled:cursor-not-allowed disabled:opacity-50 " +
         "data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground " +

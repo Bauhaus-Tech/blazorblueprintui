@@ -57,6 +57,37 @@
         <CodeBlock Source="Components/Select/data-binding.txt" />
     </section>
 
+    <!-- Reactive ValueChanged (re-render survival) -->
+    <section class="space-y-4">
+        <h2 class="text-2xl font-semibold">Reactive ValueChanged</h2>
+        <p class="text-sm text-muted-foreground">
+            Selecting a value fires <code class="text-xs bg-muted px-1 py-0.5 rounded">ValueChanged</code>,
+            which here re-runs a fake "search" and re-renders the page (the "Ordenar por" pattern).
+            The JS-owned selection is instant (0 round trips); the trigger label and the checked item
+            must survive the ensuing C# re-render with no flicker or reset.
+        </p>
+
+        <div class="flex flex-col gap-3">
+            <BbSelect TValue="string"
+                    Value="@sortBy"
+                    ValueChanged="HandleSortChanged"
+                    Options="@sortOptions"
+                    Placeholder="Ordenar por..."
+                    Class="w-[280px]" />
+
+            <div class="rounded-lg border p-4 bg-muted/50 space-y-1">
+                <p class="text-sm"><span class="font-medium">Sort key:</span> <span class="font-mono">@(string.IsNullOrEmpty(sortBy) ? "(none)" : sortBy)</span></p>
+                <p class="text-sm"><span class="font-medium">Re-runs:</span> @sortSearchCount</p>
+                <ul class="text-sm list-disc ps-5">
+                    @foreach (var row in sortResults)
+                    {
+                        <li>@row</li>
+                    }
+                </ul>
+            </div>
+        </div>
+    </section>
+
     <!-- Value/Label Pairs -->
     <section class="space-y-4">
         <h2 class="text-2xl font-semibold">Value/Label Pairs</h2>
@@ -495,6 +526,33 @@
         "Dominica", "Dominican Republic", "East Timor", "Ecuador", "Egypt"
     ];
     private readonly SelectOption<string>[] countryOptions = Countries.Select(SelectOption.FromValue).ToArray();
+
+    // Reactive ValueChanged demo (the "Ordenar por" pattern): selection re-runs a fake search and
+    // re-renders the page. Proves the JS-owned label/selection survive the ensuing C# re-render.
+    private string? sortBy;
+    private int sortSearchCount;
+    private List<string> sortResults = new();
+    private readonly SelectOption<string>[] sortOptions =
+    [
+        new("relevance", "Relevância"),
+        new("price_asc", "Menor preço"),
+        new("price_desc", "Maior preço"),
+        new("rating", "Avaliação")
+    ];
+
+    private void HandleSortChanged(string? value)
+    {
+        sortBy = value;
+        sortSearchCount++;
+        // Simulate a search re-run whose results depend on the sort key.
+        var items = new[] { "Casa da Praia", "Loft Central", "Chalé da Serra" };
+        sortResults = value switch
+        {
+            "price_asc" => items.OrderBy(x => x, StringComparer.Ordinal).ToList(),
+            "price_desc" => items.OrderByDescending(x => x, StringComparer.Ordinal).ToList(),
+            _ => items.ToList()
+        };
+    }
 
     private SelectFormModel selectFormModel = new();
     private string? selectFormMessage;

@@ -6,6 +6,7 @@
                                                    CloseOnEscape="@CloseOnEscape"
                                                    CloseOnClickOutside="@CloseOnClickOutside"
                                                    Side="@Side"
+                                                   Flip="@Flip"
                                                    Align="@Align"
                                                    Offset="@Offset"
                                                    MatchTriggerWidth="@MatchTriggerWidth"
@@ -14,6 +15,9 @@
                                                    OnEscapeKeyDown="@OnEscapeKeyDown"
                                                    OnClickOutside="@OnClickOutside"
                                                    OnContentReady="@OnContentReady"
+                                                   FloatingKind="@FloatingKind"
+                                                   OnValueNotified="@OnValueNotified"
+                                                   OnPortalIdReady="@OnPortalIdReady"
                                                    class="@CssClass"
                                                    @attributes="AdditionalAttributes">
     @ChildContent
@@ -22,14 +26,35 @@
 @code {
     /// <summary>
     /// Whether to keep the content mounted in the DOM when closed.
-    /// When true, enables CSS exit animations.
-    /// Default is false.
+    /// When true, the content stays registered so opening skips portal registration and its
+    /// render round trip (near-instant open under Interactive Server), and CSS exit animations
+    /// are enabled. Default is true.
     /// </summary>
     [Parameter]
-    public bool ForceMount { get; set; }
+    public bool ForceMount { get; set; } = true;
 
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>
+    /// The floating <c>kind</c> for the config blob (P3b). Defaults to <c>"popover"</c>; a host such
+    /// as Combobox opts <c>"combobox"</c> for JS-owned selection. Additive — generic Popover unchanged.
+    /// </summary>
+    [Parameter]
+    public string FloatingKind { get; set; } = "popover";
+
+    /// <summary>
+    /// Raised on a JS <c>valueChanged</c> notify so a host (Combobox) can mirror the JS-owned
+    /// selection. No-op for the generic Popover.
+    /// </summary>
+    [Parameter]
+    public EventCallback<string?> OnValueNotified { get; set; }
+
+    /// <summary>
+    /// Raised once with the portal id so a host can address the JS engine for the downward push.
+    /// </summary>
+    [Parameter]
+    public EventCallback<string> OnPortalIdReady { get; set; }
 
     [Parameter]
     public bool CloseOnEscape { get; set; } = true;
@@ -39,6 +64,15 @@
 
     [Parameter]
     public PopoverSide Side { get; set; } = PopoverSide.Bottom;
+
+    /// <summary>
+    /// Whether the popover may flip to the opposite side when <see cref="Side"/> lacks space.
+    /// Default is <c>true</c>. Set <c>false</c> to pin it to <see cref="Side"/> — e.g. bottom-only
+    /// (the default <see cref="Side"/>) so it can never flip off the top of a cramped viewport, or
+    /// <c>Side="PopoverSide.Top" Flip="false"</c> for top-only.
+    /// </summary>
+    [Parameter]
+    public bool Flip { get; set; } = true;
 
     [Parameter]
     public PopoverAlign Align { get; set; } = PopoverAlign.Center;

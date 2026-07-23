@@ -15,6 +15,14 @@ public interface ISelectDisplayContext
     public string? DisplayText { get; }
 
     /// <summary>
+    /// Gets whether the dropdown is currently open. The JS-owned label uses this to lock its
+    /// frozen baseline on the first open (PLAN-JS-0-RTT.md P2): before any open it reflects
+    /// mount-time display-text updates (so a preselected compositional value resolves once its
+    /// item registers); from the first open, JS owns the label and C# stops rewriting it.
+    /// </summary>
+    public bool IsOpen { get; }
+
+    /// <summary>
     /// Event that is raised when the state changes.
     /// </summary>
     public event Action? OnStateChanged;
@@ -111,6 +119,15 @@ public class SelectContext<TValue> : PrimitiveContextWithEvents<SelectState<TVal
     public string ContentId => GetScopedId("content");
 
     /// <summary>
+    /// Gets the DOM id of the JS-owned floating portal wrapper for this select (PLAN-JS-0-RTT.md
+    /// P1d). Shared by <c>BbSelectContent</c> (which renders the wrapper) and <c>BbSelectTrigger</c>
+    /// (whose <c>data-bb-trigger</c> points at it) so the delegated floating engine resolves the
+    /// same portal from either element. Both derive it from <see cref="ContentId"/>, so they always
+    /// agree.
+    /// </summary>
+    internal string PortalId => $"select-portal-{ContentId}";
+
+    /// <summary>
     /// Gets the ID for the select value display.
     /// </summary>
     public string ValueId => GetScopedId("value");
@@ -168,12 +185,9 @@ public class SelectContext<TValue> : PrimitiveContextWithEvents<SelectState<TVal
             return;
         }
 
-        // Clear registered items when opening — they'll re-register as the content mounts.
-        // Required for ForceMount=false where items are destroyed on close and recreated on open.
-        if (!State.IsOpen)
-        {
-            Items.Clear();
-        }
+        // Items are registered once when the content first mounts and stay registered across
+        // open/close (ForceMount=true keeps the listbox in the DOM). Do NOT clear them here —
+        // the content never re-mounts, so a clear would leave the item list permanently empty.
 
         UpdateState(state =>
         {
@@ -244,6 +258,63 @@ public class SelectContext<TValue> : PrimitiveContextWithEvents<SelectState<TVal
 
         // Invoke value change callback
         OnValueChange?.Invoke(value);
+    }
+
+    /// <summary>
+    /// Applies a selection reported by the JS-owned floating engine (PLAN-JS-0-RTT.md P2, §2.7).
+    /// JS has already updated the item markers, trigger label and closed the panel; this only
+    /// mirrors the authoritative value/display-text into C# and fires <see cref="OnValueChange"/>
+    /// (which drives <c>ValueChanged</c>/<c>EditContext</c>). It performs no open/close/focus churn —
+    /// the <c>openChanged</c> notify owns the close, and focus restore is JS-owned — so the resulting
+    /// re-render is a no-op diff over the frozen visual attributes.
+    /// </summary>
+    /// <param name="registrationId">The item's value key (the id returned by <see cref="RegisterItem"/>).</param>
+    /// <returns><c>true</c> when the id resolved to a registered item; otherwise <c>false</c>.</returns>
+    internal bool SelectValueFromNotification(string registrationId)
+    {
+        var item = Items.FirstOrDefault(i => i.Id == registrationId);
+        if (item == null)
+        {
+            return false;
+        }
+
+        UpdateState(state =>
+        {
+            state.Value = item.Value;
+            state.DisplayText = item.DisplayText;
+        });
+
+        OnValueChange?.Invoke(item.Value);
+        return true;
+    }
+
+    /// <summary>
+    /// Applies a value + display text pushed from the controlling <c>Value</c> parameter and always
+    /// raises a state change — even when the display text is unchanged. This keeps the JS downward
+    /// push keyed on the <b>value</b> (§2.7): two distinct values sharing a display text still
+    /// trigger the echo-guard's value comparison, so the JS markers reconcile.
+    /// </summary>
+    /// <param name="value">The new authoritative value.</param>
+    /// <param name="displayText">The display text for the value.</param>
+    internal void SetValueFromParameter(TValue? value, string? displayText)
+    {
+        UpdateState(state =>
+        {
+            state.Value = value;
+            state.DisplayText = displayText;
+        });
+    }
+
+    /// <summary>
+    /// Gets the value key (registration id) of the registered item whose value equals
+    /// <paramref name="value"/>, or null when none matches. Used by the downward push
+    /// (§2.7) to tell JS which option to mark selected for a programmatic value change.
+    /// </summary>
+    /// <param name="value">The value to look up.</param>
+    internal string? GetRegistrationIdForValue(TValue? value)
+    {
+        var item = Items.FirstOrDefault(i => EqualityComparer<TValue?>.Default.Equals(i.Value, value));
+        return item?.Id;
     }
 
     /// <summary>

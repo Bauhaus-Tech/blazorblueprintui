@@ -19,6 +19,9 @@
 
     <!-- Code Style Enforcement -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- SDK 10 reports these existing style preferences differently than SDK 8.
+         Keep them as diagnostics without failing consumers that build this fork under SDK 10. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IDE0022;IDE0048</WarningsNotAsErrors>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
   </PropertyGroup>

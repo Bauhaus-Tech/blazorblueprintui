@@ -271,6 +271,14 @@
                     The content to render inside the popover.
                 </ApiParameter>
             </ApiReference>
+            <ApiReference ComponentName="FloatingPortal (Primitives infrastructure)">
+                <ApiParameter Name="ContentId" Type="string?" Default="null">
+                    ID of the inner content element that receives the data-side attribute and hosts the behaviors declared via BehaviorsProvider. Null for positioning-only content (e.g. tooltips), which skips behavior wiring entirely.
+                </ApiParameter>
+                <ApiParameter Name="BehaviorsProvider" Type="Func&lt;FloatingBehaviors?&gt;?" Default="null">
+                    Provides behaviors (click-outside, keyboard navigation, focus) wired JS-side within the single batched open call. Invoked at open time so per-open data stays fresh. Components passing this must not also wire the same behaviors via OnReady interop.
+                </ApiParameter>
+            </ApiReference>
         </div>
     </section>
 </div>

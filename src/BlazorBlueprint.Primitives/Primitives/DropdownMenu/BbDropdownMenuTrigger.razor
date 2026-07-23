@@ -11,14 +11,15 @@
 }
 else
 {
+    @* JS-owned trigger (P6b): the delegated floating engine toggles the menu via data-bb-trigger at
+       0 round trips; aria-expanded/data-state are frozen closed and written live by JS after mount, so
+       C# re-renders never clobber them. ArrowDown/ArrowUp/Enter/Space open via the engine's delegated
+       keydown; item activation stays a Blazor event (app logic). *@
     <button type="button"
             id="@Context.TriggerId"
             @ref="@_triggerRef"
-            @onclick="HandleClick"
-            @onkeydown="HandleKeyDown"
-            @attributes="AdditionalAttributes"
+            @attributes="BuildTriggerButtonAttributes()"
             aria-haspopup="menu"
-            aria-expanded="@Context.IsOpen.ToString().ToLower()"
             aria-controls="@Context.ContentId">
         @ChildContent
     </button>
@@ -88,51 +89,83 @@ else
         AriaHasPopup = "menu",
         AriaControls = Context.ContentId,
         OnKeyDown = HandleKeyDownAsync,
-        SetTriggerElement = (ElementReference el) => _asChildTriggerRef = el
+        SetTriggerElement = (ElementReference el) => _asChildTriggerRef = el,
+        // JS-owned trigger markers (§2.2): a JS-owned AsChild child (BbButton) splats these onto its
+        // root element instead of wiring @onclick→Toggle, so the delegated engine owns the toggle at
+        // 0 round trips. Frozen — JS overwrites aria-expanded/data-state after mount. A non-BbButton
+        // AsChild child ignores TriggerAttributes and keeps the C# Toggle/OnKeyDown path.
+        TriggerAttributes = new Dictionary<string, object>
+        {
+            ["data-bb-trigger"] = Context.PortalId,
+            ["aria-haspopup"] = "menu",
+            ["aria-controls"] = Context.ContentId,
+            ["aria-expanded"] = "false",
+            ["data-state"] = "closed"
+        }
     };
 
-    private async Task HandleClick(MouseEventArgs args)
+    /// <summary>
+    /// With <see cref="CustomClickHandling"/> and an <see cref="OnClick"/>, the documented contract is
+    /// that the consumer's handler fully owns the click and the trigger does NOT open the menu, so
+    /// that trigger is not JS-owned (it omits <c>data-bb-trigger</c>). Every other JS-owned freeze
+    /// still applies.
+    /// </summary>
+    private bool IsCustomClickHandling => CustomClickHandling && OnClick.HasDelegate;
+
+    /// <summary>
+    /// Builds the non-AsChild button's attributes: consumer AdditionalAttributes with the frozen
+    /// JS-owned trigger markers overlaid on top (so a live value can never clobber JS). The delegated
+    /// engine owns the toggle via <c>data-bb-trigger</c> with no Blazor handler; a disabled trigger
+    /// renders <c>disabled</c> so the engine skips it. <see cref="OnClick"/> is preserved as a
+    /// side-effect-only handler that never toggles the menu.
+    /// </summary>
+    private Dictionary<string, object> BuildTriggerButtonAttributes()
     {
-        if (Disabled) return;
-
-        if (CustomClickHandling && OnClick.HasDelegate)
+        var merged = new Dictionary<string, object>(StringComparer.Ordinal);
+        if (AdditionalAttributes != null)
         {
-            // Custom handling only
-            await OnClick.InvokeAsync(args);
-        }
-        else
-        {
-            // Default: toggle dropdown menu and store trigger element for positioning
-            Context.Toggle(_triggerRef);
-
-            // Also invoke custom handler if provided
-            if (OnClick.HasDelegate)
+            foreach (var attribute in AdditionalAttributes)
             {
-                await OnClick.InvokeAsync(args);
+                merged[attribute.Key] = attribute.Value;
             }
         }
+
+        merged["aria-expanded"] = "false";
+        merged["data-state"] = "closed";
+
+        if (Disabled)
+        {
+            merged["disabled"] = true;
+        }
+
+        if (!IsCustomClickHandling)
+        {
+            merged["data-bb-trigger"] = Context.PortalId;
+        }
+
+        if (OnClick.HasDelegate)
+        {
+            merged["onclick"] = EventCallback.Factory.Create<MouseEventArgs>(this, HandleSideEffectClick);
+        }
+
+        return merged;
     }
 
-    private void HandleKeyDown(KeyboardEventArgs args)
+    /// <summary>
+    /// Side-effect-only click handler for a JS-owned trigger that was given an <see cref="OnClick"/>.
+    /// It never opens or closes the menu (the delegated engine owns that), so there is no double-open;
+    /// it only forwards the consumer's callback.
+    /// </summary>
+    private async Task HandleSideEffectClick(MouseEventArgs args)
     {
-        if (Disabled) return;
-
-        // Space/Enter intentionally NOT handled here: this is a native <button>, so the browser
-        // activates it on Space/Enter and fires a click (handled by HandleClick). Toggling here as
-        // well opened then closed the menu in one press. Arrow keys still need explicit handling —
-        // they open the menu AND move focus to the first/last item, which a click does not.
-        // Arrow Down to open and focus first item
-        if (args.Key == "ArrowDown" && !Context.IsOpen)
+        if (Disabled)
         {
-            Context.Open(_triggerRef);
-            Context.SetFocusedIndex(0);
+            return;
         }
-        // Arrow Up to open and focus last item
-        else if (args.Key == "ArrowUp" && !Context.IsOpen)
+
+        if (OnClick.HasDelegate)
         {
-            Context.Open(_triggerRef);
-            // Will be set to last item by DropdownMenuContent
-            Context.SetFocusedIndex(-1);
+            await OnClick.InvokeAsync(args);
         }
     }
 

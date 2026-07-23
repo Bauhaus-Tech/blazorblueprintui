@@ -1,7 +1,7 @@
 @namespace BlazorBlueprint.Primitives.Tooltip
 @using BlazorBlueprint.Primitives.Utilities
 
-@* Tooltip trigger - shows tooltip on hover/focus *@
+@* Tooltip trigger - shows tooltip on hover/focus (JS-owned, P6c) *@
 @if (AsChild)
 {
     @* When AsChild is true, pass trigger context to child for it to handle *@
@@ -11,15 +11,16 @@
 }
 else
 {
+    @* JS-owned hover trigger (P6c): the delegated floating engine opens/closes the tooltip on
+       mouse-enter/focus and mouse-leave/blur via data-bb-trigger-hover, applying the show/hide delays
+       JS-side — 0 round trips. aria-describedby is frozen always-set (valid ARIA: it may reference a
+       currently-hidden element). No Blazor @onmouseenter/@onfocus open handlers; the optional
+       OnMouseEnter/OnMouseLeave consumer callbacks are preserved as side-effect-only (wired only when
+       supplied, they never open/close). *@
     <span @ref="@_triggerRef"
           id="@Context.TriggerId"
-          @onmouseenter="HandleMouseEnter"
-          @onmouseleave="HandleMouseLeave"
-          @onfocus="HandleFocus"
-          @onblur="HandleBlur"
-          @attributes="AdditionalAttributes"
-          tabindex="@(Focusable ? "0" : null)"
-          aria-describedby="@(Context.IsOpen ? Context.TooltipId : null)">
+          @attributes="BuildTriggerSpanAttributes()"
+          tabindex="@(Focusable ? "0" : null)">
         @ChildContent
     </span>
 }
@@ -87,65 +88,126 @@ else
     private TriggerContext? _cachedTriggerContext;
 
     /// <summary>
-    /// Context passed to child components when AsChild is true.
-    /// When a parent TriggerContext exists (e.g., from DialogTrigger), merges parent click/aria
-    /// behavior with tooltip hover/focus behavior so nested triggers work correctly.
+    /// Context passed to child components when AsChild is true (P6c). Composite trigger handling
+    /// (finding #7): one element can be both a hover trigger for this tooltip and a click trigger for
+    /// an ancestor (Dialog/Sheet/DropdownMenu). Three cases:
+    /// <list type="bullet">
+    /// <item><b>Standalone</b> (no parent): emit JS-owned <c>data-bb-trigger-hover</c> + frozen
+    /// <c>aria-describedby</c> in <see cref="TriggerContext.TriggerAttributes"/> so the child (BbButton)
+    /// splats them and the delegated engine owns hover at 0 round trips.</item>
+    /// <item><b>JS-owned ancestor</b> (parent exposes <c>TriggerAttributes</c>, e.g. DropdownMenu after
+    /// P6b): merge the parent's click markers with this tooltip's hover marker so BOTH portals wire
+    /// independently on the one element — the gate's composite case.</item>
+    /// <item><b>Still-C# ancestor</b> (Dialog/Sheet, no <c>TriggerAttributes</c>): keep the legacy
+    /// fully-C# merged context (hover via <c>OnMouseEnter</c>/<c>OnFocus</c>) so that combo is
+    /// unchanged — no <c>data-bb-trigger-hover</c>, no regression.</item>
+    /// </list>
     /// </summary>
-    private TriggerContext TriggerContext => _cachedTriggerContext ??= new()
+    private TriggerContext TriggerContext => _cachedTriggerContext ??= BuildTriggerContext();
+
+    private TriggerContext BuildTriggerContext()
     {
-        TriggerId = ParentTriggerContext?.TriggerId ?? Context.TriggerId,
-        IsOpen = ParentTriggerContext?.IsOpen ?? Context.IsOpen,
-        Toggle = ParentTriggerContext?.Toggle,
-        Open = () => Context.Open(_asChildTriggerRef),
-        Close = () => Context.Close(),
-        AriaHasPopup = ParentTriggerContext?.AriaHasPopup,
-        AriaControls = ParentTriggerContext?.AriaControls,
-        OnKeyDown = ParentTriggerContext?.OnKeyDown,
-        OnMouseEnter = () => Context.Open(_asChildTriggerRef),
-        OnMouseLeave = () => Context.Close(),
-        OnFocus = () => Context.Open(_asChildTriggerRef),
-        OnBlur = () => Context.Close(),
-        SetTriggerElement = (el) =>
+        var parent = ParentTriggerContext;
+        // Tooltip owns hover JS-side when standalone or composing over a JS-owned ancestor.
+        var jsOwnedHover = parent == null || parent.TriggerAttributes != null;
+
+        IReadOnlyDictionary<string, object>? triggerAttributes = null;
+        if (jsOwnedHover)
         {
-            _asChildTriggerRef = el;
-            ParentTriggerContext?.SetTriggerElement?.Invoke(el);
+            var markers = new Dictionary<string, object>(StringComparer.Ordinal);
+            // Merge a JS-owned ancestor's click markers (data-bb-trigger + aria-expanded/data-state)
+            // so the one element wires both portals.
+            if (parent?.TriggerAttributes != null)
+            {
+                foreach (var marker in parent.TriggerAttributes)
+                {
+                    markers[marker.Key] = marker.Value;
+                }
+            }
+
+            markers["data-bb-trigger-hover"] = Context.PortalId;
+            markers["aria-describedby"] = Context.TooltipId;
+            triggerAttributes = markers;
         }
-    };
 
-    private async Task HandleMouseEnter(MouseEventArgs args)
+        return new TriggerContext
+        {
+            TriggerId = parent?.TriggerId ?? Context.TriggerId,
+            IsOpen = parent?.IsOpen ?? Context.IsOpen,
+            Toggle = parent?.Toggle,
+            Open = () => Context.Open(_asChildTriggerRef),
+            Close = () => Context.Close(),
+            AriaHasPopup = parent?.AriaHasPopup,
+            AriaControls = parent?.AriaControls,
+            OnKeyDown = parent?.OnKeyDown,
+            // C# hover path — used ONLY when hover is NOT JS-owned (a still-C# ancestor). For the
+            // JS-owned cases BbButton's JS-owned branch ignores these; leaving them null keeps a stray
+            // C# hover handler off the button.
+            OnMouseEnter = jsOwnedHover ? null : () => Context.Open(_asChildTriggerRef),
+            OnMouseLeave = jsOwnedHover ? null : () => Context.Close(),
+            OnFocus = jsOwnedHover ? null : () => Context.Open(_asChildTriggerRef),
+            OnBlur = jsOwnedHover ? null : () => Context.Close(),
+            SetTriggerElement = (el) =>
+            {
+                _asChildTriggerRef = el;
+                parent?.SetTriggerElement?.Invoke(el);
+            },
+            TriggerAttributes = triggerAttributes
+        };
+    }
+
+    /// <summary>
+    /// Non-AsChild span attributes: the consumer's AdditionalAttributes with the frozen JS-owned hover
+    /// marker + aria-describedby overlaid on top (so they win), plus — only when the consumer supplied
+    /// <see cref="OnMouseEnter"/>/<see cref="OnMouseLeave"/> — side-effect-only handlers that forward
+    /// the callback but never open/close (the delegated engine owns that). Without those callbacks the
+    /// span carries no Blazor hover handler at all, so hovering is 0 round trips.
+    /// </summary>
+    private Dictionary<string, object> BuildTriggerSpanAttributes()
     {
-        // Open tooltip and store trigger element for positioning
-        Context.Open(_triggerRef);
+        var merged = new Dictionary<string, object>(StringComparer.Ordinal);
+        if (AdditionalAttributes != null)
+        {
+            foreach (var attribute in AdditionalAttributes)
+            {
+                merged[attribute.Key] = attribute.Value;
+            }
+        }
 
-        // Invoke custom handler if provided
+        merged["data-bb-trigger-hover"] = Context.PortalId;
+        merged["aria-describedby"] = Context.TooltipId;
+
+        if (OnMouseEnter.HasDelegate)
+        {
+            merged["onmouseenter"] = EventCallback.Factory.Create<MouseEventArgs>(this, HandleSideEffectMouseEnter);
+        }
+
+        if (OnMouseLeave.HasDelegate)
+        {
+            merged["onmouseleave"] = EventCallback.Factory.Create<MouseEventArgs>(this, HandleSideEffectMouseLeave);
+        }
+
+        return merged;
+    }
+
+    /// <summary>
+    /// Side-effect-only mouse-enter handler for a JS-owned span trigger given an <see cref="OnMouseEnter"/>:
+    /// forwards the consumer callback but never opens the tooltip (the delegated engine owns that).
+    /// </summary>
+    private async Task HandleSideEffectMouseEnter(MouseEventArgs args)
+    {
         if (OnMouseEnter.HasDelegate)
         {
             await OnMouseEnter.InvokeAsync(args);
         }
     }
 
-    private async Task HandleMouseLeave(MouseEventArgs args)
+    private async Task HandleSideEffectMouseLeave(MouseEventArgs args)
     {
-        // Close tooltip
-        Context.Close();
-
-        // Invoke custom handler if provided
         if (OnMouseLeave.HasDelegate)
         {
             await OnMouseLeave.InvokeAsync(args);
         }
-    }
-
-    private void HandleFocus(FocusEventArgs args)
-    {
-        // Open tooltip on focus for keyboard users
-        Context.Open(_triggerRef);
-    }
-
-    private void HandleBlur(FocusEventArgs args)
-    {
-        // Close tooltip on blur
-        Context.Close();
     }
 
     protected override void OnInitialized()

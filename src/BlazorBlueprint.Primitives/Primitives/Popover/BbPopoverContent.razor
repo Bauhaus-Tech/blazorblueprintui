@@ -2,34 +2,39 @@
 @using System.ComponentModel
 @using BlazorBlueprint.Primitives.Floating
 @using BlazorBlueprint.Primitives.Services
-@inject IJSRuntime JSRuntime
-@inject IFocusManager FocusManager
+@using Microsoft.JSInterop
 @implements IAsyncDisposable
 
 @*
     PopoverContent is the main content container for the popover.
-    Uses FloatingPortal for portal/positioning infrastructure.
-    Maintains Popover-specific behavior: click-outside, escape key, ARIA attributes.
+    Uses FloatingPortal (frozen, JS-owned) for portal/positioning infrastructure.
+    Click-outside is declared in the config blob and wired JS-side; Escape stays a Blazor
+    @onkeydown (user-initiated) whose Context.Close(restoreFocus) flows to JS as the bridge
+    close reason so JS restores focus exactly once.
 *@
 
-<BbFloatingPortal IsOpen="@(Context.IsOpen && Context.State.TriggerElement.HasValue)"
+<BbFloatingPortal IsOpen="@Context.IsOpen"
+                IsOpenChanged="@OnPortalOpenChanged"
+                OnValueNotified="@OnValueNotified"
+                Config="@_floatingConfig"
+                RestoreFocusOnClose="@Context.State.RestoreFocusOnClose"
+                TriggerId="@Context.TriggerId"
                 AnchorElement="@Context.State.TriggerElement"
                 PortalId="@_portalId"
+                ContentId="@Context.ContentId"
+                BehaviorsProvider="@BuildBehaviors"
                 Side="@Side"
                 Align="@Align"
                 Offset="@Offset"
                 MatchAnchorWidth="@MatchTriggerWidth"
+                Flip="@Flip"
                 Strategy="@Strategy"
                 ZIndex="@ZIndex"
-                ForceMount="@ForceMount"
-                OnReady="@HandleFloatingReady"
-                OnPlacementChanged="@HandlePlacementChanged">
+                ForceMount="@ForceMount">
     @RenderPopoverContent()
 </BbFloatingPortal>
 
 @code {
-    private string _actualPlacement = "bottom";
-
     [CascadingParameter]
     private PopoverContext Context { get; set; } = null!;
 
@@ -44,6 +49,30 @@
     /// </summary>
     [Parameter(CaptureUnmatchedValues = true)]
     public Dictionary<string, object>? AdditionalAttributes { get; set; }
+
+    /// <summary>
+    /// The floating <c>kind</c> serialized into the config blob (PLAN-JS-0-RTT.md §2.1). Defaults to
+    /// <c>"popover"</c>; a host built on the shared Popover (e.g. Combobox) opts a specialized kind
+    /// (<c>"combobox"</c>) so the JS engine owns that kind's selection semantics. Additive — the
+    /// generic Popover path is unchanged.
+    /// </summary>
+    [Parameter]
+    public string FloatingKind { get; set; } = "popover";
+
+    /// <summary>
+    /// Forwarded to <see cref="BbFloatingPortal.OnValueNotified"/>: raised on a JS <c>valueChanged</c>
+    /// notify so a host (Combobox) can mirror the JS-owned selection into its value. No-op for the
+    /// generic Popover, which never notifies a value.
+    /// </summary>
+    [Parameter]
+    public EventCallback<string?> OnValueNotified { get; set; }
+
+    /// <summary>
+    /// Raised once the portal id is assigned (on init) so a host can address the JS engine for the
+    /// downward value push (§2.7) without reaching through the portal's internal ref.
+    /// </summary>
+    [Parameter]
+    public EventCallback<string> OnPortalIdReady { get; set; }
 
     /// <summary>
     /// Whether pressing Escape should close the popover.
@@ -86,6 +115,14 @@
     /// </summary>
     [Parameter]
     public bool MatchTriggerWidth { get; set; } = false;
+
+    /// <summary>
+    /// Whether the popover may flip to the opposite side when <see cref="Side"/> lacks space.
+    /// Default is <c>true</c>. Set <c>false</c> to pin it to <see cref="Side"/> (e.g. bottom-only) so
+    /// it can never flip off-screen on a cramped viewport.
+    /// </summary>
+    [Parameter]
+    public bool Flip { get; set; } = true;
 
     /// <summary>
     /// CSS positioning strategy.
@@ -138,11 +175,29 @@
     [Parameter]
     public EventCallback OnContentReady { get; set; }
 
-    private IJSObjectReference? _clickOutsideModule;
-    private IJSObjectReference? _clickOutsideCleanup;
     private DotNetObjectReference<BbPopoverContent>? _dotNetRef;
     private bool _disposed = false;
     private string _portalId = "";
+    private FloatingConfig _floatingConfig = new();
+
+    protected override void OnParametersSet()
+    {
+        // Trigger is toggle: a JS-owned trigger click toggles open/closed (the delegated engine reads
+        // this; a click while open closes with focus staying on the trigger). This restores the
+        // close-on-trigger-click a user expects — the old open-only relied on the deleted
+        // pointer-events guard to fall through to click-outside. Escape is JS-owned too (P6): the
+        // standalone Escape listener the engine wires on open closes the portal at 0 round trips and
+        // restores focus via the close reason. The one exception is a consumer OnEscapeKeyDown
+        // callback: that needs C#, so when it is present Escape falls back to the Blazor @onkeydown
+        // (RenderPopoverContent) and JS escape is NOT wired, to avoid a double close.
+        _floatingConfig = new FloatingConfig
+        {
+            Kind = FloatingKind,
+            Trigger = "toggle",
+            ClickOutside = CloseOnClickOutside,
+            Escape = CloseOnEscape && !OnEscapeKeyDown.HasDelegate,
+        };
+    }
 
     protected override void OnInitialized()
     {
@@ -153,76 +208,86 @@
                 "Ensure PopoverContent is a child of a Popover component.");
         }
 
-        _portalId = $"popover-portal-{Context.ContentId}";
+        _portalId = Context.PortalId;
+
+        // Surface the portal id so a host (Combobox) can address the JS engine for the downward push.
+        if (OnPortalIdReady.HasDelegate)
+        {
+            _ = OnPortalIdReady.InvokeAsync(_portalId);
+        }
+
+        // Component-scoped, not open-scoped: BehaviorsProvider serializes this ref on every
+        // open, so it is created once and disposed only in DisposeAsync — never on close
+        _dotNetRef = DotNetObjectReference.Create(this);
 
         // Subscribe to context changes
         Context.OnStateChanged += HandleContextStateChanged;
     }
 
+    /// <summary>
+    /// Declares the behaviors FloatingPortal wires JS-side inside the single batched open.
+    /// Only click-outside — Escape is a Blazor @onkeydown on the content element.
+    /// </summary>
+    private FloatingBehaviors? BuildBehaviors()
+    {
+        if (!CloseOnClickOutside || _dotNetRef == null)
+        {
+            return null;
+        }
+
+        return new FloatingBehaviors
+        {
+            ClickOutside = new FloatingClickOutsideBehavior
+            {
+                DotNetRef = _dotNetRef,
+                MethodName = "JsOnClickOutside",
+                ExcludeElementId = Context.TriggerId
+            }
+        };
+    }
+
     private RenderFragment RenderPopoverContent() => __builder =>
     {
+        @* data-state and data-side are FROZEN (PLAN-JS-0-RTT.md §1.2/§2.9): JS owns them on
+           open/close via the reveal/conceal strategy, and the enter/exit animate classes key on
+           data-state. C# rendering a live value here would double-write and, on a real circuit, fire
+           the animate-in/out out of sync with the JS write → the visible open/close flicker. Frozen
+           so Blazor's diff no-ops and only JS drives the animation/placement. Escape is JS-owned
+           (the standalone Escape listener the engine wires on open); the Blazor @onkeydown is wired
+           only when a consumer OnEscapeKeyDown callback needs C# (see OnParametersSet). *@
         <div id="@Context.ContentId"
              role="@Role"
              tabindex="-1"
-             @onkeydown="HandleKeyDown"
-             @attributes="AdditionalAttributes"
-             data-state="@(Context.IsOpen ? "open" : "closed")"
-             data-side="@_actualPlacement">
+             @attributes="BuildContentAttributes()"
+             data-state="closed"
+             data-side="bottom">
             @ChildContent
         </div>
     };
 
-    private void HandlePlacementChanged(string placement)
+    /// <summary>
+    /// Content attributes: the consumer's AdditionalAttributes plus — only when a consumer
+    /// <see cref="OnEscapeKeyDown"/> callback is present — the Blazor <c>onkeydown</c> handler that
+    /// serves it. Without that callback there is no C# keydown handler at all (Escape is JS-owned),
+    /// so keystrokes in the content cost 0 round trips.
+    /// </summary>
+    private Dictionary<string, object> BuildContentAttributes()
     {
-        _actualPlacement = string.IsNullOrEmpty(placement) ? "bottom" : placement.Split('-')[0];
-        StateHasChanged();
-    }
-
-    private async Task HandleFloatingReady()
-    {
-        // Set up click-outside detection
-        if (CloseOnClickOutside)
+        var merged = new Dictionary<string, object>(StringComparer.Ordinal);
+        if (AdditionalAttributes != null)
         {
-            await SetupClickOutsideAsync();
+            foreach (var attribute in AdditionalAttributes)
+            {
+                merged[attribute.Key] = attribute.Value;
+            }
         }
 
-        // Notify subscribers that content is ready (for focus management, etc.)
-        Context.NotifyContentReady();
-
-        // Also invoke the parameter callback if provided
-        if (OnContentReady.HasDelegate)
+        if (OnEscapeKeyDown.HasDelegate)
         {
-            await OnContentReady.InvokeAsync();
+            merged["onkeydown"] = EventCallback.Factory.Create<KeyboardEventArgs>(this, HandleKeyDown);
         }
-    }
 
-    private async Task SetupClickOutsideAsync()
-    {
-        try
-        {
-            _clickOutsideModule = await JSRuntime.InvokeAsync<IJSObjectReference>(
-                "import", "./_content/BlazorBlueprint.Primitives/js/primitives/click-outside.js");
-
-            _dotNetRef = DotNetObjectReference.Create(this);
-
-            // Use ID-based lookup instead of ElementReference
-            // This ensures we always reference the current DOM element, not a stale one
-            // that may have been replaced during Blazor re-renders
-            _clickOutsideCleanup = await _clickOutsideModule.InvokeAsync<IJSObjectReference>(
-                "onClickOutsideByIds",
-                Context.ContentId,      // Element ID (not ElementReference)
-                _dotNetRef,
-                "JsOnClickOutside",
-                Context.TriggerId);     // Trigger ID (not ElementReference)
-        }
-        catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException or ObjectDisposedException)
-        {
-            // Expected during circuit disconnect or module loading failure
-        }
-        catch (InvalidOperationException)
-        {
-            // JS interop not available during prerendering
-        }
+        return merged;
     }
 
     [JSInvokable]
@@ -245,41 +310,50 @@
         }
     }
 
-    private void HandleContextStateChanged()
+    /// <summary>
+    /// JS→C# bridge: the frozen portal raises this on every JS open-state change. On open, fire
+    /// the ready hooks (replaces the deleted OnReady path); on close, sync the context. Focus
+    /// restore is JS-owned now (the bridge close reason), so no C# RestoreFocus here.
+    /// </summary>
+    private void OnPortalOpenChanged(bool open)
     {
-        _ = InvokeAsync(HandleContextStateChangedAsync);
+        if (open)
+        {
+            // A JS-owned trigger (§2.2) opens the portal directly, so the open originates in JS and
+            // C# learns of it here. Sync the context open so @bind-Open consumers (DateRangePicker's
+            // _isOpen, its reset-month-on-open, its close-on-Apply) see the true state. The echo-guard
+            // (_jsOpenState, already set by the notify) keeps the resulting parameter change from
+            // driving the bridge back to JS. Un-migrated (C#-trigger) opens already have the context
+            // open, so this is a no-op for them.
+            if (!Context.IsOpen)
+            {
+                Context.Open(Context.State.TriggerElement);
+            }
+
+            Context.NotifyContentReady();
+            if (OnContentReady.HasDelegate)
+            {
+                _ = OnContentReady.InvokeAsync();
+            }
+        }
+        else if (Context.IsOpen)
+        {
+            Context.Close();
+        }
     }
 
-    private async Task HandleContextStateChangedAsync()
+    private void HandleContextStateChanged() => _ = RenderOnStateChangeAsync();
+
+    private async Task RenderOnStateChangeAsync()
     {
         try
         {
-            if (!Context.IsOpen)
-            {
-                // Capture both the trigger ref and the restore flag before teardown.
-                var trigger = Context.State.TriggerElement;
-                var shouldRestoreFocus = Context.State.RestoreFocusOnClose;
-
-                await CleanupAsync();
-                StateHasChanged();
-
-                // Restore focus to the trigger AFTER cleanup so the now-unmounted popover
-                // isn't the active element when the user next presses Tab. Only restore
-                // for intentional closes (Escape) — click-outside leaves focus where the
-                // user clicked.
-                if (shouldRestoreFocus && trigger.HasValue)
-                {
-                    await FocusManager.RestoreFocus(trigger);
-                }
-            }
-            else
-            {
-                StateHasChanged();
-            }
+            // JS owns positioning/visibility/focus-restore; C# only reflects the state change.
+            await InvokeAsync(StateHasChanged);
         }
         catch (Exception ex) when (ex is ObjectDisposedException or TaskCanceledException)
         {
-            // Component may be disposed during async operation
+            // Component may be disposed during async operation.
         }
     }
 
@@ -302,54 +376,19 @@
         }
     }
 
-    private async Task CleanupAsync()
-    {
-        // Remove click-outside listener by invoking dispose method
-        if (_clickOutsideCleanup != null)
-        {
-            try
-            {
-                await _clickOutsideCleanup.InvokeVoidAsync("dispose");
-                await _clickOutsideCleanup.DisposeAsync();
-            }
-            catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException or ObjectDisposedException)
-            {
-                // Cleanup may already be disposed or circuit disconnected
-            }
-            _clickOutsideCleanup = null;
-        }
-
-        // Dispose DotNetObjectReference to prevent stale callbacks
-        if (_dotNetRef != null)
-        {
-            _dotNetRef.Dispose();
-            _dotNetRef = null;
-        }
-    }
-
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         _disposed = true;
 
-        await CleanupAsync();
-
-        if (_clickOutsideModule != null)
-        {
-            try
-            {
-                await _clickOutsideModule.DisposeAsync();
-            }
-            catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException)
-            {
-                // Expected during circuit disconnect
-            }
-        }
-
+        // JS-side listeners are torn down by FloatingPortal's close/dispose path;
+        // the only component-owned resource is the DotNetObjectReference.
         _dotNetRef?.Dispose();
 
         if (Context != null)
         {
             Context.OnStateChanged -= HandleContextStateChanged;
         }
+
+        return ValueTask.CompletedTask;
     }
 }

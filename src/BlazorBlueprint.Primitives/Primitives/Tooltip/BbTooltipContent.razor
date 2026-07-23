@@ -9,15 +9,18 @@
     Maintains ARIA attributes for accessibility.
 *@
 
-<BbFloatingPortal IsOpen="@(Context.IsOpen && Context.State.TriggerElement.HasValue)"
+<BbFloatingPortal IsOpen="@Context.IsOpen"
+                IsOpenChanged="@OnPortalOpenChanged"
+                Config="@_floatingConfig"
+                TriggerId="@Context.TriggerId"
                 AnchorElement="@Context.State.TriggerElement"
                 PortalId="@_portalId"
                 Side="@EffectiveSide"
                 Align="@EffectiveAlign"
                 Offset="@Offset"
+                Flip="@Flip"
                 Strategy="PositioningStrategy.Absolute"
-                ZIndex="50"
-                OnReady="@HandleFloatingReady">
+                ZIndex="50">
     @RenderTooltipContent()
 </BbFloatingPortal>
 
@@ -60,7 +63,28 @@
     [Parameter]
     public int Offset { get; set; } = 8;
 
+    /// <summary>
+    /// Whether the tooltip may flip to the opposite side when its placement lacks space.
+    /// Default is <c>true</c>. Set <c>false</c> to pin it (e.g. always below).
+    /// </summary>
+    [Parameter]
+    public bool Flip { get; set; } = true;
+
     private string _portalId = "";
+    // Positioning-only (no contentId in the blob → JS shows/hides the wrapper directly). Hover
+    // open/close and the show/hide delays are JS-owned (P6c): the trigger's data-bb-trigger-hover
+    // marker + this config's delays let the delegated engine open/close at 0 round trips. Rebuilt in
+    // OnParametersSet so a runtime delay change re-renders the frozen blob.
+    private FloatingConfig _floatingConfig = new() { Kind = "tooltip", Trigger = "hover" };
+
+    protected override void OnParametersSet() =>
+        _floatingConfig = new FloatingConfig
+        {
+            Kind = "tooltip",
+            Trigger = "hover",
+            ShowDelay = Context.ShowDelay,
+            HideDelay = Context.HideDelay
+        };
 
     /// <summary>
     /// Gets the effective side for positioning.
@@ -132,7 +156,7 @@
                 "Ensure TooltipContent is a child of a Tooltip component.");
         }
 
-        _portalId = $"tooltip-portal-{Context.TooltipId}";
+        _portalId = Context.PortalId;
 
         // Subscribe to context changes
         Context.OnStateChanged += HandleContextStateChanged;
@@ -148,11 +172,21 @@
         </div>
     };
 
-    private Task HandleFloatingReady()
+    /// <summary>
+    /// JS→C# bridge (P6c): the frozen portal raises this on every JS-owned open-state change (a hover
+    /// open/close driven by the delegated engine). Sync the context so <c>@bind-Open</c> consumers see
+    /// the true state; the portal's echo-guard keeps the resulting parameter change from driving JS back.
+    /// </summary>
+    private void OnPortalOpenChanged(bool open)
     {
-        // Tooltip doesn't need any special setup after positioning
-        // (no click-outside or keyboard handling)
-        return Task.CompletedTask;
+        if (open && !Context.IsOpen)
+        {
+            Context.Open(Context.State.TriggerElement);
+        }
+        else if (!open && Context.IsOpen)
+        {
+            Context.Close();
+        }
     }
 
     private void HandleContextStateChanged()

@@ -869,6 +869,40 @@
   }
 }
 
+/* Floating portal visibility baseline (PLAN-JS-0-RTT.md §2.6, finding A).
+   JS owns the wrapper's data-state; CSS does the hiding/showing. This is the
+   functional hide that BbFloatingPortal's inline GetInitialStyle did before the
+   freeze — it MUST ride this auto-loaded bundle (holmyv2 and every Components
+   consumer link only blazorblueprint.css), NOT a separate Primitives file the
+   app never loads. Headless Primitives-only consumers include the same snippet
+   themselves (docs/floating-authority.md). */
+@layer components {
+  .bb-floating[data-state="closed"] {
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    position: fixed;
+    top: -9999px;
+    left: -9999px;
+  }
+
+  .bb-floating[data-state="open"] {
+    visibility: visible;
+    pointer-events: auto;
+  }
+
+  /* JS-owned trigger label placeholder styling (PLAN-JS-0-RTT.md P2/P3b, §2.6).
+     JS writes the label's textContent and flips data-bb-placeholder-shown with zero round
+     trips; CSS keyed on that attribute renders the muted placeholder colour. Covers the Select
+     (data-bb-select-value) and Combobox (data-bb-combobox-value) triggers. This rides the
+     auto-loaded bundle so holmyv2 and the primitive SelectValue (unstyled by design) both get
+     it — headless Primitives-only consumers include the same snippet (docs/floating-authority.md). */
+  [data-bb-select-value][data-bb-placeholder-shown="true"],
+  [data-bb-combobox-value][data-bb-placeholder-shown="true"] {
+    color: var(--muted-foreground);
+  }
+}
+
 } /* end @layer bb */
 
 /* Alert countdown bar animation. Keyframes are not subject to cascade

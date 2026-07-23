@@ -7,6 +7,7 @@
     <div class="@CssClass"
          role="listbox"
          aria-label="@Localizer["Command.CommandMenu"]"
+         data-bb-command="@(_context.JsFiltering ? "js" : "external")"
          @attributes="AdditionalAttributes">
         @ChildContent
     </div>
@@ -80,6 +81,14 @@
     public bool CloseOnSelect { get; set; } = true;
 
     /// <summary>
+    /// Whether item selection is JS-owned (PLAN-JS-0-RTT.md P3b). Opt-in for a host — BbCombobox in
+    /// Options mode — whose floating engine owns selection markers/label/notify at zero round trips.
+    /// Bare Command and Dialog leave this false (C#-owned selection).
+    /// </summary>
+    [Parameter]
+    public bool JsSelection { get; set; }
+
+    /// <summary>
     /// Gets or sets additional attributes to apply to the component.
     /// </summary>
     [Parameter(CaptureUnmatchedValues = true)]
@@ -99,6 +108,8 @@
         _context.FilterFunction = FilterFunction;
         _context.CloseOnSelect = CloseOnSelect;
         _context.Disabled = Disabled;
+        _context.JsSelection = JsSelection;
+        UpdateJsFiltering();
         _context.OnStateChanged += HandleContextStateChanged;
     }
 
@@ -108,6 +119,8 @@
         _context.FilterFunction = FilterFunction;
         _context.CloseOnSelect = CloseOnSelect;
         _context.Disabled = Disabled;
+        _context.JsSelection = JsSelection;
+        UpdateJsFiltering();
 
         // Sync search query from parameter
         if (_context.SearchQuery != _searchQuery)
@@ -116,8 +129,15 @@
         }
     }
 
+    // JS owns filtering/keyboard nav only for the default contains-match filter AND when no
+    // virtualized/lazy group is present (JS can't own that content). Recomputed on every state
+    // change so a virtualized group registering after first render flips the command to the C# path.
+    private void UpdateJsFiltering() =>
+        _context.JsFiltering = FilterFunction == null && !_context.HasVirtualizedGroups;
+
     private async void HandleContextStateChanged()
     {
+        UpdateJsFiltering();
         // Sync search query back to parameter
         if (_searchQuery != _context.SearchQuery)
         {

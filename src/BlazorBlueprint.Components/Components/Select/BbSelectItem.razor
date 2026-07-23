@@ -1,8 +1,14 @@
 @typeparam TValue
 @namespace BlazorBlueprint.Components
-@implements IDisposable
 
-@* Styled SelectItem wrapper around SelectItem primitive *@
+@*
+    Styled SelectItem wrapper around the SelectItem primitive.
+    Selection is JS-owned (PLAN-JS-0-RTT.md P2): the selected background and the checkmark are
+    driven purely by the option's data-state (which JS writes on click), so neither is computed
+    from live C# state. The checkmark is ALWAYS rendered and hidden by CSS when the item is not
+    checked (group-data-[state=unchecked]:hidden) — never structurally added/removed, which would
+    recreate the node under the freeze contract (§1.5).
+*@
 <BlazorBlueprint.Primitives.Select.BbSelectItem TValue="TValue"
                                            Value="Value"
                                            Text="@GetDisplayText()"
@@ -18,22 +24,12 @@
             @GetDisplayText()
         }
     </span>
-    @if (IsSelected)
-    {
-        <svg class="ml-auto h-4 w-4 shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="20 6 9 17 4 12"></polyline>
-        </svg>
-    }
+    <svg class="ml-auto h-4 w-4 shrink-0 group-data-[state=unchecked]:hidden" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="20 6 9 17 4 12"></polyline>
+    </svg>
 </BlazorBlueprint.Primitives.Select.BbSelectItem>
 
 @code {
-    [CascadingParameter]
-    private BlazorBlueprint.Primitives.Select.SelectContext<TValue>? _context { get; set; }
-
-    // ShouldRender tracking fields
-    private bool lastIsSelected;
-    private bool lastDisabled;
-
     /// <summary>
     /// Gets or sets the value of this item.
     /// </summary>
@@ -65,65 +61,21 @@
     [Parameter]
     public bool Disabled { get; set; }
 
-    /// <summary>
-    /// Gets whether this item is currently selected.
-    /// </summary>
-    private bool IsSelected
-    {
-        get
-        {
-            if (_context == null) return false;
-            return EqualityComparer<TValue?>.Default.Equals(_context.Value, Value);
-        }
-    }
-
+    // The option root is a `group` carrying data-state (JS-owned): the selected background and the
+    // checkmark visibility key on it, so selection is instant and freeze-safe (no C#-computed class).
     private const string BaseClasses =
-        "relative flex w-full cursor-default select-none items-center rounded-sm py-1.5 px-2 text-sm " +
+        "group relative flex w-full cursor-default select-none items-center rounded-sm py-1.5 px-2 text-sm " +
         "outline-none transition-colors " +
         "data-[focused=true]:bg-accent data-[focused=true]:text-accent-foreground " +
+        "data-[state=checked]:bg-accent/50 data-[state=checked]:text-accent-foreground " +
         "data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50";
-
-    private const string SelectedClasses =
-        BaseClasses + " bg-accent/50 text-accent-foreground";
 
     /// <summary>
     /// Gets the computed CSS classes for the item.
     /// </summary>
     private string CssClass => string.IsNullOrEmpty(Class)
-        ? (IsSelected ? SelectedClasses : BaseClasses)
-        : ClassNames.cn(IsSelected ? SelectedClasses : BaseClasses, Class);
-
-    protected override void OnInitialized()
-    {
-        if (_context != null)
-        {
-            _context.OnStateChanged += HandleStateChanged;
-        }
-
-        // Initialize ShouldRender tracking
-        lastIsSelected = IsSelected;
-        lastDisabled = Disabled;
-    }
-
-    protected override bool ShouldRender()
-    {
-        var currentIsSelected = IsSelected;
-
-        if (currentIsSelected != lastIsSelected ||
-            Disabled != lastDisabled)
-        {
-            lastIsSelected = currentIsSelected;
-            lastDisabled = Disabled;
-            return true;
-        }
-
-        return false;
-    }
-
-    private void HandleStateChanged()
-    {
-        StateHasChanged();
-    }
+        ? BaseClasses
+        : ClassNames.cn(BaseClasses, Class);
 
     /// <summary>
     /// Gets the display text for this item.
@@ -132,13 +84,5 @@
     private string? GetDisplayText()
     {
         return Text ?? Value?.ToString();
-    }
-
-    public void Dispose()
-    {
-        if (_context != null)
-        {
-            _context.OnStateChanged -= HandleStateChanged;
-        }
     }
 }

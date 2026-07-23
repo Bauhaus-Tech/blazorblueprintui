@@ -2,25 +2,74 @@
 @implements IDisposable
 @inject IJSRuntime JS
 
-@* CommandItem - selectable item in the command list *@
-@if (_isVisible)
+@* CommandItem - selectable item in the command list. Always rendered (the @if (_isVisible)
+   recreation trap is gone, §1.5); data-bb-search lets JS filter it. In JS mode JS owns visibility
+   (hidden) and the focus highlight (data-focused/aria-selected) — C# renders their frozen baseline
+   and stamps no `hidden`. In external mode the C# path stays authoritative and expresses the filter
+   through `hidden` on the still-rendered node. When selection is JS-owned too (Options-mode
+   Combobox, P3b) the item drops its @onclick and freezes — JS owns the click, marker and label at
+   zero round trips; otherwise @onclick keeps C#-owned selection (bare Command, Dialog, compositional
+   Combobox). *@
+@{
+    var searchValue = SearchText ?? Value ?? string.Empty;
+}
+@if (JsMode && JsSelection)
 {
     <div id="@_itemId"
          role="option"
+         data-bb-search="@searchValue"
+         aria-selected="false"
+         aria-disabled="@(Disabled ? "true" : "false")"
+         data-focused="false"
+         data-disabled="@(Disabled ? "true" : "false")"
+         class="@CssClass"
+         @attributes="AdditionalAttributes">
+        @ItemContent
+    </div>
+}
+else if (JsMode)
+{
+    <div id="@_itemId"
+         role="option"
+         data-bb-search="@searchValue"
+         aria-selected="false"
+         aria-disabled="@(Disabled ? "true" : "false")"
+         data-focused="false"
+         data-disabled="@(Disabled ? "true" : "false")"
+         @onclick="HandleClick"
+         class="@CssClass"
+         @attributes="AdditionalAttributes">
+        @ItemContent
+    </div>
+}
+else
+{
+    <div id="@_itemId"
+         role="option"
+         data-bb-search="@searchValue"
          aria-selected="@(_isFocused ? "true" : "false")"
          aria-disabled="@(Disabled ? "true" : "false")"
          data-focused="@(_isFocused ? "true" : "false")"
          data-disabled="@(Disabled ? "true" : "false")"
+         hidden="@(!_isVisible)"
          @onclick="HandleClick"
          @onmouseenter="HandleMouseEnter"
          @onmousemove="HandleMouseMove"
-         class="@CssClass">
+         class="@CssClass"
+         @attributes="AdditionalAttributes">
+        @ItemContent
+    </div>
+}
+
+@code {
+    private RenderFragment ItemContent => __builder =>
+    {
         @if (Icon != null)
         {
             <span class="mr-2 h-4 w-4 shrink-0 [&>svg]:h-4 [&>svg]:w-4">@Icon</span>
         }
         @ChildContent
-    </div>
+    };
 }
 
 @code {
@@ -72,7 +121,25 @@
     [Parameter]
     public string? SearchText { get; set; }
 
+    /// <summary>
+    /// Additional attributes splatted onto the option root. Lets a consumer (e.g. BbCombobox in
+    /// P3b) place its own markers such as <c>data-bb-selected</c> on the option element, which this
+    /// component does not otherwise own.
+    /// </summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    /// <summary>
+    /// Whether filtering/keyboard nav is JS-owned (P3). Set by the parent BbCommand before children
+    /// render, so the item picks the always-render / JS-owned-visibility form on its first render.
+    /// </summary>
+    private bool JsMode => Context?.JsFiltering == true;
+
+    /// <summary>Whether this item's selection is JS-owned (drops @onclick and freezes, P3b).</summary>
+    private bool JsSelection => Context?.JsSelection == true;
+
     private int _index = -1;
+    private bool _lastDisabledForRender;
     private int _filteredIndex = -1;
     private string _itemId = string.Empty;
     private bool _isFocused;
@@ -84,11 +151,33 @@
     /// </summary>
     private string CssClass => ClassNames.cn(
         "relative flex cursor-pointer select-none items-center rounded-sm px-2 py-1.5 text-sm outline-none",
-        !Disabled && Context?.IsKeyboardNavigating != true ? "hover:bg-accent hover:text-accent-foreground" : null,
         Disabled ? "opacity-50 cursor-not-allowed" : null,
-        _isFocused ? "bg-accent text-accent-foreground" : null,
+        // JS mode: the focus highlight is CSS keyed on the JS-owned data-focused attribute (mouse and
+        // keyboard both write it), so the class string is frozen — no C#-computed accent to clobber.
+        JsMode
+            ? (!Disabled ? "data-[focused=true]:bg-accent data-[focused=true]:text-accent-foreground" : null)
+            : (!Disabled && Context?.IsKeyboardNavigating != true ? "hover:bg-accent hover:text-accent-foreground" : null),
+        !JsMode && _isFocused ? "bg-accent text-accent-foreground" : null,
         Class
     );
+
+    protected override bool ShouldRender()
+    {
+        // JS-owned-selection items (Options-mode Combobox) are frozen like BbSelectItem: the markers,
+        // checkmark and focus highlight are all JS-owned, so a C# re-render would clobber what JS
+        // wrote. Only a Disabled change (still C#-owned data) forces a render. All other modes keep
+        // their normal re-render behavior (targeted focus/search handlers already gate themselves).
+        if (JsMode && JsSelection)
+        {
+            if (Disabled != _lastDisabledForRender)
+            {
+                _lastDisabledForRender = Disabled;
+                return true;
+            }
+            return false;
+        }
+        return true;
+    }
 
     protected override void OnInitialized()
     {
@@ -96,6 +185,8 @@
         {
             throw new InvalidOperationException($"{nameof(BbCommandItem)} must be used within a {nameof(BbCommand)} component.");
         }
+
+        _lastDisabledForRender = Disabled;
 
         // Register with context
         _index = Context.RegisterItem(
@@ -108,7 +199,10 @@
 
         _itemId = Context.GetItemId(_index);
 
-        // Subscribe to targeted events for better performance
+        // Subscribe unconditionally, but the handlers no-op in JS mode (JS owns visibility and the
+        // focus highlight; a C# re-render would clobber the JS-written attributes). Subscribing
+        // regardless keeps the item correct if the command later falls back to external mode — e.g.
+        // a virtualized group registers and flips JsFiltering off.
         Context.OnFocusChanged += HandleFocusChanged;
         Context.OnSearchChanged += HandleSearchChanged;
         Context.OnKeyboardNavigationChanged += HandleKeyboardNavigationChanged;
@@ -164,6 +258,12 @@
 
     private void HandleFocusChanged(int previousIndex, int newIndex)
     {
+        // JS owns the focus highlight in JS mode — never re-render from a C# focus event.
+        if (JsMode)
+        {
+            return;
+        }
+
         // Only re-render if this item is affected by the focus change
         if (_filteredIndex == previousIndex || _filteredIndex == newIndex)
         {
@@ -202,6 +302,12 @@
 
     private void HandleSearchChanged()
     {
+        // JS owns visibility in JS mode — the C# search query is inert there.
+        if (JsMode)
+        {
+            return;
+        }
+
         // Update visibility and filtered index when search changes
         UpdateVisibilityAndFilteredIndex();
 
@@ -213,6 +319,12 @@
 
     private void HandleKeyboardNavigationChanged(bool isKeyboardNavigating)
     {
+        // JS owns the hover/keyboard highlight in JS mode — no C# re-render.
+        if (JsMode)
+        {
+            return;
+        }
+
         // Re-render to update hover classes
         StateHasChanged();
     }

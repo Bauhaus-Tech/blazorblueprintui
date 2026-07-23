@@ -1,12 +1,13 @@
 @namespace BlazorBlueprint.Components
 
 @* Styled DropdownMenuContent - wrapper with shadcn Tailwind classes *@
-<BlazorBlueprint.Primitives.DropdownMenu.BbDropdownMenuContent ForceMount="false"
+<BlazorBlueprint.Primitives.DropdownMenu.BbDropdownMenuContent ForceMount="true"
                                                             class="@CssClass"
                                                             style="@Style"
                                                             CloseOnEscape="@CloseOnEscape"
                                                             CloseOnClickOutside="@CloseOnClickOutside"
                                                             Side="@Side"
+                                                            Flip="@Flip"
                                                             Align="@Align"
                                                             Offset="@Offset"
                                                             OnEscapeKeyDown="@OnEscapeKeyDown"
@@ -50,6 +51,13 @@
     /// </summary>
     [Parameter]
     public PopoverSide Side { get; set; } = PopoverSide.Bottom;
+
+    /// <summary>
+    /// Whether the menu may flip to the opposite side when <see cref="Side"/> lacks space.
+    /// Default is <c>true</c>. Set <c>false</c> to pin it to <see cref="Side"/> (e.g. bottom-only).
+    /// </summary>
+    [Parameter]
+    public bool Flip { get; set; } = true;
 
     /// <summary>
     /// Alignment relative to trigger.

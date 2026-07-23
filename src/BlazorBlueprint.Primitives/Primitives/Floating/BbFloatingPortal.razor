@@ -1,23 +1,27 @@
 @namespace BlazorBlueprint.Primitives.Floating
 @inherits BlazorBlueprint.Primitives.BbPrimitiveBase
+@using System.Text.Json
 @using BlazorBlueprint.Primitives.Services
 @using Microsoft.Extensions.Logging
-@inject IPositioningService PositioningService
 @inject IPortalService PortalService
+@inject IFloatingNotificationService NotificationService
 @inject IJSRuntime JSRuntime
 @inject ILogger<BbFloatingPortal> Logger
 @implements IAsyncDisposable
 
 @*
-    FloatingPortal - Unified infrastructure for floating content.
-    Handles ONLY: portal registration, positioning, and lifecycle management.
-    Does NOT handle: click-outside, keyboard navigation, or any behavior.
+    FloatingPortal — frozen infrastructure for JS-owned floating content (PLAN-JS-0-RTT.md §1, §2.4).
 
-    When ForceMount is true (default), portal content stays registered in the DOM
-    when closed — hidden via CSS instead of unmounted. This eliminates re-mount
-    overhead and enables CSS exit animations via the data-state attribute.
+    The C# open/position/visibility lifecycle is GONE. The wrapper renders once with a constant
+    class="bb-floating", a frozen data-state="closed", a constant style (user style + z-index only),
+    and the data-bb-floating config blob. JS (floating-manager.js) is the single authority over the
+    wrapper's data-state, position and behaviors after mount; CSS keyed on data-state does the hiding.
 
-    Use this as the base layer for Select, Popover, DropdownMenu, Tooltip, etc.
+    Two bridges keep C# and JS in sync without blocking visuals:
+      • C#→JS: when IsOpen changes from a C#-originated source (a still-C# trigger, programmatic
+        @bind-Open) it fires one fire-and-forget openPortalById / closePortalById(reason).
+      • JS→C#: a per-portal notify handler receives openChanged and raises IsOpenChanged so the
+        owning component can sync its context. The _jsOpenState echo-guard prevents a loop.
 *@
 
 @code {
@@ -28,115 +32,150 @@
     public RenderFragment? ChildContent { get; set; }
 
     /// <summary>
-    /// Whether the floating content is currently visible.
+    /// Whether the floating content should be visible. Watched by the C#→JS bridge; a change that
+    /// did not originate from a JS notify drives <c>openPortalById</c>/<c>closePortalById</c>.
     /// </summary>
     [Parameter]
     public bool IsOpen { get; set; }
 
     /// <summary>
-    /// Whether to keep portal content mounted in the DOM when closed.
-    /// When true, content is hidden via CSS instead of being unmounted, eliminating
-    /// re-mount overhead on each open/close cycle. A <c>data-state</c> attribute
-    /// (<c>"open"</c> / <c>"closed"</c>) on the content div enables CSS animations.
-    /// Default is true.
+    /// Raised when JS reports an open-state change (via the notify channel) so the owning
+    /// component can update its context. The bridge's echo-guard suppresses the resulting
+    /// parameter change from being sent back to JS.
     /// </summary>
     [Parameter]
-    public bool ForceMount { get; set; } = true;
+    public EventCallback<bool> IsOpenChanged { get; set; }
 
     /// <summary>
-    /// The element to position the floating content relative to.
+    /// Raised when JS reports a value change (via the <c>valueChanged</c> notify) so the owning
+    /// component can mirror the authoritative selection into its context. The payload is the
+    /// kind-specific, state-bearing value key JS sent (e.g. a Select item's registration id).
+    /// </summary>
+    [Parameter]
+    public EventCallback<string?> OnValueNotified { get; set; }
+
+    /// <summary>
+    /// Declarative behavior/semantics serialized into the <c>data-bb-floating</c> blob. When null,
+    /// a default popover-kind toggle config is used.
+    /// </summary>
+    [Parameter]
+    public FloatingConfig? Config { get; set; }
+
+    /// <summary>
+    /// Whether an intentional C#-originated close should return focus to the trigger. Bound to the
+    /// owning context's restore flag; passed to JS as the close <c>reason</c> so JS restores focus
+    /// exactly once (finding C). Click-outside/Tab closes are JS-owned and ignore this.
+    /// </summary>
+    [Parameter]
+    public bool RestoreFocusOnClose { get; set; }
+
+    /// <summary>
+    /// DOM id of the trigger/anchor element JS positions against. Rendered into the config blob;
+    /// the trigger already renders <c>id="@TriggerId"</c>.
+    /// </summary>
+    [Parameter]
+    public string? TriggerId { get; set; }
+
+    /// <summary>
+    /// Ignored since the portal freeze — JS positions against <see cref="TriggerId"/> by id.
+    /// Retained for API compatibility.
     /// </summary>
     [Parameter]
     public ElementReference? AnchorElement { get; set; }
 
     /// <summary>
-    /// Unique identifier for this portal instance.
-    /// Required to prevent conflicts when multiple floating elements exist.
+    /// Unique identifier for this portal instance; also the wrapper element's DOM id.
     /// </summary>
     [Parameter]
     public string PortalId { get; set; } = "";
 
     /// <summary>
-    /// Preferred side for positioning.
-    /// Default is Bottom.
+    /// Preferred side for positioning. Default is Bottom.
     /// </summary>
     [Parameter]
     public PopoverSide Side { get; set; } = PopoverSide.Bottom;
 
     /// <summary>
-    /// Alignment relative to anchor element.
-    /// Default is Center.
+    /// Alignment relative to the anchor element. Default is Center.
     /// </summary>
     [Parameter]
     public PopoverAlign Align { get; set; } = PopoverAlign.Center;
 
     /// <summary>
-    /// Offset distance from the anchor element in pixels.
-    /// Default is 4.
+    /// Offset distance from the anchor element in pixels. Default is 4.
     /// </summary>
     [Parameter]
     public int Offset { get; set; } = 4;
 
     /// <summary>
-    /// Whether to match the floating content width to the anchor element width.
-    /// Default is false.
+    /// Whether to match the floating content width to the anchor width. Default is false.
     /// </summary>
     [Parameter]
     public bool MatchAnchorWidth { get; set; } = false;
 
     /// <summary>
-    /// CSS positioning strategy.
-    /// Use <see cref="PositioningStrategy.Fixed"/> for dropdowns that need to escape stacking contexts.
-    /// Default is <see cref="PositioningStrategy.Absolute"/>.
+    /// Whether the floating content may flip to the opposite side when the preferred side lacks
+    /// space. Default is <c>true</c> (auto up/down). Set <c>false</c> to pin it to <see cref="Side"/>
+    /// so it can never flip off-screen (e.g. a cramped mobile viewport where flipping up would hide
+    /// the surface above the page). JS reads this from the config blob.
+    /// </summary>
+    [Parameter]
+    public bool Flip { get; set; } = true;
+
+    /// <summary>
+    /// CSS positioning strategy. Default is <see cref="PositioningStrategy.Absolute"/>.
     /// </summary>
     [Parameter]
     public PositioningStrategy Strategy { get; set; } = PositioningStrategy.Absolute;
 
     /// <summary>
-    /// CSS z-index value for the floating content.
-    /// Default is 50.
+    /// CSS z-index value for the floating content. Default is 50.
     /// </summary>
     [Parameter]
     public int ZIndex { get; set; } = 50;
 
     /// <summary>
-    /// Event callback invoked when the floating content is positioned and visible.
-    /// Use this to set up keyboard navigation, focus management, etc.
-    /// Fires on every open, including re-opens when ForceMount is true.
+    /// ID of the inner content element. Null for positioning-only content (e.g. tooltips) —
+    /// then JS skips content-element steps and behavior wiring.
+    /// </summary>
+    [Parameter]
+    public string? ContentId { get; set; }
+
+    /// <summary>
+    /// Ignored since the portal freeze — content is always mounted (unconditional ForceMount).
+    /// Retained for API compatibility; the parameter no longer has any effect.
+    /// </summary>
+    [Parameter]
+    public bool ForceMount { get; set; } = true;
+
+    /// <summary>
+    /// Ignored since the portal freeze — behaviors are declared via <see cref="Config"/> and wired
+    /// JS-side from the config blob. Retained for API compatibility.
+    /// </summary>
+    [Parameter]
+    public Func<FloatingBehaviors?>? BehaviorsProvider { get; set; }
+
+    /// <summary>
+    /// Ignored since the portal freeze — JS owns the open lifecycle; components observe open via
+    /// <see cref="IsOpenChanged"/>. Retained for API compatibility.
     /// </summary>
     [Parameter]
     public EventCallback OnReady { get; set; }
 
-    /// <summary>
-    /// Event callback invoked when the actual placement changes (e.g., flips from bottom to top).
-    /// Passes the final placement string (e.g., "top", "bottom-start", "left-end").
-    /// </summary>
-    [Parameter]
-    public EventCallback<string> OnPlacementChanged { get; set; }
+    private const string ManagerModulePath = "./_content/BlazorBlueprint.Primitives/js/primitives/floating-manager.js";
 
-    private static readonly Action<ILogger, string, Exception?> LogPortalRenderTimeout =
-        LoggerMessage.Define<string>(LogLevel.Warning, new EventId(2, "PortalRenderTimeout"),
-            "Portal '{PortalId}' timed out waiting for PortalHost to render. " +
-            "Ensure <BbPortalHost /> is in your layout.");
+    private static readonly Action<ILogger, string, string, Exception?> LogBridgeFailed =
+        LoggerMessage.Define<string, string>(LogLevel.Warning, new EventId(5, "FloatingBridgeFailed"),
+            "FloatingPortal '{PortalId}' bridge call failed: {ErrorMessage}");
 
-    private static readonly Action<ILogger, string, string, Exception?> LogSetupFailed =
-        LoggerMessage.Define<string, string>(LogLevel.Warning, new EventId(3, "FloatingPortalSetupFailed"),
-            "FloatingPortal '{PortalId}' setup failed: {ErrorMessage}");
-
-    private static readonly Action<ILogger, string, Exception?> LogPositioningFailed =
-        LoggerMessage.Define<string>(LogLevel.Warning, new EventId(4, "PositioningFailed"),
-            "Failed to set up positioning for portal '{PortalId}'.");
-
-    private IAsyncDisposable? _positioningCleanup;
-    private bool _isMounted = false;
-    private bool _isPositioned = false;
-    private ElementReference _portalContentRef;
-    private TaskCompletionSource<bool>? _portalReadyTcs;
-
-    // Store computed position so it survives Blazor re-renders
-    private double _positionLeft = 0;
-    private double _positionTop = 0;
-    private string _currentPlacement = "";
+    private bool _isMounted;
+    private bool _disposed;
+    private string _configBlob = "";
+    // What JS currently reflects. The C#→JS bridge fires only when IsOpen diverges from this; a
+    // notify sets it before raising IsOpenChanged, so the resulting parameter change is a no-op
+    // (echo-guard) rather than a second bridge call.
+    private bool _jsOpenState;
+    private IJSObjectReference? _managerModule;
 
     protected override void OnInitialized()
     {
@@ -147,28 +186,16 @@
                 "Each floating element must have a unique identifier.");
         }
 
-        // Subscribe to portal ready events for synchronization
-        PortalService.OnPortalRendered += HandlePortalRendered;
-    }
-
-    private void HandlePortalRendered(string portalId)
-    {
-        if (portalId == PortalId)
-        {
-            _portalReadyTcs?.TrySetResult(true);
-        }
+        NotificationService.Register(PortalId, HandleNotify);
     }
 
     protected override void OnParametersSet()
     {
         base.OnParametersSet();
-        // When the portal is mounted, notify PortalHost to re-render so that content
-        // updates (e.g., data-state changes, child content updates) are reflected.
-        // Uses RefreshPortal (not RegisterPortal) to avoid replacing the RenderFragment
-        // delegate, which would break ElementReference stability. The existing delegate
-        // captures 'this', so PortalHost reads current ChildContent automatically.
-        // Note: PortalHost ignores refresh calls during its own render cycle, preventing
-        // infinite loops when FloatingPortal is nested inside another portal.
+        _configBlob = BuildConfigBlob();
+
+        // Refresh the rendered portal on legitimate data changes (ChildContent updates,
+        // OnLoadMore appends). Open/close no longer flows through here — that is the bridge.
         if (_isMounted && !string.IsNullOrEmpty(PortalId))
         {
             PortalService.RefreshPortal(PortalId);
@@ -177,291 +204,245 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (ForceMount)
+        if (firstRender)
         {
-            await HandleForceMountLifecycleAsync();
+            _isMounted = true;
+            // Register once; content is permanently mounted (unconditional ForceMount). PortalHost
+            // renders the frozen wrapper at body level. No mount handshake — opening never waits
+            // on a C# render; JS resolves elements by id (waitForElement safety) at interaction.
+            PortalService.RegisterPortal(PortalId, RenderPortalContent(), PortalCategory.Overlay);
         }
-        else
-        {
-            await HandleStandardLifecycleAsync();
-        }
+
+        await DriveBridgeAsync();
     }
 
     /// <summary>
-    /// ForceMount lifecycle: portal stays registered across open/close.
-    /// Content is hidden via CSS when closed, positioned when open.
+    /// C#→JS bridge (§2.4/§2.9): when the C# intent (<see cref="IsOpen"/>) diverges from what JS
+    /// reflects and the divergence did not come from a notify, drive JS once, fire-and-forget.
     /// </summary>
-    private async Task HandleForceMountLifecycleAsync()
+    private async Task DriveBridgeAsync()
     {
-        if (!_isMounted)
+        if (IsOpen == _jsOpenState)
         {
-            // First mount: register portal immediately (regardless of IsOpen)
-            await MountPortalAsync();
-
-            // If already open on mount, set up positioning
-            if (IsOpen)
-            {
-                await SetupAsync();
-            }
-        }
-        else if (IsOpen && !_isPositioned)
-        {
-            // Open transition: portal is already mounted, just need to position
-            // Yield to ensure Blazor re-render completes and _portalContentRef is valid
-            await Task.Yield();
-
-            // Check if still open (user might have closed during yield)
-            if (!IsOpen)
-            {
-                return;
-            }
-
-            await SetupAsync();
-        }
-        else if (!IsOpen && _isPositioned)
-        {
-            // Close transition: hide content but keep portal registered
-            await HideAsync();
-        }
-    }
-
-    /// <summary>
-    /// Standard lifecycle (ForceMount=false): mount on open, unmount on close.
-    /// This is the original behavior for backwards compatibility.
-    /// </summary>
-    private async Task HandleStandardLifecycleAsync()
-    {
-        if (IsOpen && !_isMounted)
-        {
-            await MountPortalAsync();
-
-            // Check if still open (user might have closed during wait)
-            if (!IsOpen)
-            {
-                return;
-            }
-
-            await SetupAsync();
-        }
-        else if (!IsOpen && _isMounted)
-        {
-            await CleanupAsync();
-        }
-    }
-
-    /// <summary>
-    /// Registers the portal with PortalService and waits for PortalHost to render it.
-    /// </summary>
-    private async Task MountPortalAsync()
-    {
-        _isMounted = true;
-        _isPositioned = false;
-
-        // Create completion source BEFORE registering portal
-        _portalReadyTcs = new TaskCompletionSource<bool>();
-
-        // Register content through portal - this triggers PortalHost to re-render
-        PortalService.RegisterPortal(PortalId, RenderPortalContent(), PortalCategory.Overlay);
-
-        // Wait for PortalHost to signal it's done rendering our portal
-        // Use timeout to prevent hanging if something goes wrong
-        var timeoutTask = Task.Delay(500);
-        var completedTask = await Task.WhenAny(_portalReadyTcs.Task, timeoutTask);
-
-        if (completedTask == timeoutTask)
-        {
-            LogPortalRenderTimeout(Logger, PortalId, null);
+            return;
         }
 
-        // Yield to ensure any pending re-renders complete and _portalContentRef is up-to-date
-        // This is critical when multiple portals are opening/closing simultaneously
-        await Task.Yield();
-    }
+        var open = IsOpen;
+        // Set before the await so a re-render landing mid-flight cannot fire a duplicate bridge call.
+        _jsOpenState = open;
 
-    /// <summary>
-    /// Sets up positioning after portal has rendered.
-    /// </summary>
-    private async Task SetupAsync()
-    {
         try
         {
-            // Set up positioning and make visible via JS
-            await SetupPositioningAsync();
-
-            // Mark as positioned for any future Blazor re-renders
-            _isPositioned = true;
-
-            // Notify consumers that content is ready (for focus management, keyboard handlers, etc.)
-            if (OnReady.HasDelegate)
+            var module = await GetManagerModuleAsync();
+            if (open)
             {
-                await OnReady.InvokeAsync();
+                await module.InvokeVoidAsync("openPortalById", PortalId);
+            }
+            else
+            {
+                await module.InvokeVoidAsync("closePortalById", PortalId, RestoreFocusOnClose ? "restore" : "programmatic");
             }
         }
         catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException or ObjectDisposedException)
         {
-            // Expected during circuit disconnect or module loading failure (e.g. offline)
-            _isPositioned = true;
+            // Circuit disconnect / module-load failure: JS state self-heals on the next interaction.
         }
         catch (Exception ex)
         {
-            LogSetupFailed(Logger, PortalId, ex.Message, ex);
-            // Mark as positioned and show via JS even if setup fails
-            _isPositioned = true;
-            try
-            {
-                var elementUtilsModule = await JSRuntime.InvokeAsync<IJSObjectReference>(
-                    "import", "./_content/BlazorBlueprint.Primitives/js/primitives/element-utils.js");
-                await elementUtilsModule.InvokeVoidAsync("showElement", PortalId);
-                await elementUtilsModule.DisposeAsync();
-            }
-            catch { /* ignore */ }
+            LogBridgeFailed(Logger, PortalId, ex.Message, ex);
         }
+    }
+
+    /// <summary>
+    /// JS→C# bridge (§2.7): a notify updates the echo-guard and raises <see cref="IsOpenChanged"/>
+    /// so the owning component syncs its context. Runs without visual side effects here.
+    /// </summary>
+    private void HandleNotify(string kind, string? payload)
+    {
+        if (kind == "openChanged")
+        {
+            var open = payload == "true";
+            if (open)
+            {
+                // Pre-warm the manager module import now (the open was JS-initiated, so the bridge
+                // hasn't imported it yet). Otherwise the FIRST close — a C#-originated bridge call —
+                // pays a full import round trip before closePortalById lands, letting the C# and JS
+                // close animations diverge on a real circuit (the first-open-only flicker). Fire-and-
+                // forget; failures self-heal on the next interaction.
+                _ = InvokeAsync(async () =>
+                {
+                    try
+                    {
+                        await GetManagerModuleAsync();
+                    }
+                    catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException or ObjectDisposedException)
+                    {
+                    }
+                });
+            }
+            _ = InvokeAsync(async () =>
+            {
+                _jsOpenState = open;
+                if (IsOpenChanged.HasDelegate)
+                {
+                    await IsOpenChanged.InvokeAsync(open);
+                }
+            });
+            return;
+        }
+
+        if (kind == "valueChanged")
+        {
+            _ = InvokeAsync(async () =>
+            {
+                if (OnValueNotified.HasDelegate)
+                {
+                    await OnValueNotified.InvokeAsync(payload);
+                }
+            });
+        }
+    }
+
+    /// <summary>
+    /// C#→JS downward push (§2.7): reconciles the JS-owned selection markers and trigger label to
+    /// an authoritative value set outside JS (form reset, programmatic <c>SetValue</c>). One
+    /// fire-and-forget interop call, gated by the owning component's value-comparison echo-guard.
+    /// </summary>
+    /// <param name="selectedKey">The value key to mark selected, or null to clear the selection.</param>
+    /// <param name="label">The trigger label text, or null when clearing.</param>
+    internal async Task PushValueStateAsync(string? selectedKey, string? label)
+    {
+        try
+        {
+            var module = await GetManagerModuleAsync();
+            await module.InvokeVoidAsync("applyValueState", PortalId, selectedKey, label);
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException or ObjectDisposedException)
+        {
+            // Circuit disconnect / module-load failure: JS state self-heals on the next interaction.
+        }
+        catch (Exception ex)
+        {
+            LogBridgeFailed(Logger, PortalId, ex.Message, ex);
+        }
+    }
+
+    private async Task<IJSObjectReference> GetManagerModuleAsync()
+    {
+        _managerModule ??= await JSRuntime.InvokeAsync<IJSObjectReference>("import", ManagerModulePath);
+        return _managerModule;
+    }
+
+    private string BuildConfigBlob()
+    {
+        var config = Config ?? new FloatingConfig();
+        var placement = Align == PopoverAlign.Center
+            ? Side.ToValue()
+            : $"{Side.ToValue()}-{Align.ToValue()}";
+
+        var blob = new FloatingConfigBlob
+        {
+            PortalId = PortalId,
+            TriggerId = string.IsNullOrEmpty(TriggerId) ? null : TriggerId,
+            ContentId = string.IsNullOrEmpty(ContentId) ? null : ContentId,
+            Kind = config.Kind,
+            Trigger = config.Trigger,
+            SingleOpenGroup = config.SingleOpenGroup,
+            Filter = config.Filter,
+            CloseOnSelect = config.CloseOnSelect,
+            RestoreFocusOnSelect = config.RestoreFocusOnSelect,
+            MenuLoop = config.MenuLoop,
+            ShowDelay = config.ShowDelay,
+            HideDelay = config.HideDelay,
+            Positioning = new FloatingPositioningBlob
+            {
+                Placement = placement,
+                Offset = Offset,
+                Strategy = Strategy.ToValue(),
+                MatchReferenceWidth = MatchAnchorWidth,
+                Flip = Flip
+            },
+            Behaviors = new FloatingBehaviorsBlob
+            {
+                ClickOutside = config.ClickOutside,
+                SelectKeyboard = config.SelectKeyboard,
+                MenuKeyboard = config.MenuKeyboard,
+                Escape = config.Escape,
+                FocusSelector = config.FocusSelector
+            }
+        };
+
+        return JsonSerializer.Serialize(blob, FloatingConfigJsonContext.Default.FloatingConfigBlob);
     }
 
     private RenderFragment RenderPortalContent() => __builder =>
     {
-        <div @ref="_portalContentRef"
-             @attributes="FilteredAttributes"
+        @* Frozen wrapper: JS owns data-state after mount; CSS (.bb-floating[data-state]) hides/shows.
+           The style carries only z-index (+ user style) — no coordinates/visibility (§1.3). *@
+        <div id="@PortalId"
+             class="@WrapperClass"
              data-portal-content="true"
-             data-state="@(IsOpen ? "open" : "closed")"
-             style="@GetMergedStyle()">
+             data-state="closed"
+             data-bb-floating="@_configBlob"
+             style="@MergeStyles($"z-index: {ZIndex}")"
+             @attributes="NonStyleClassAttributes">
             @ChildContent
         </div>
     };
 
-    private async Task SetupPositioningAsync()
+    private string WrapperClass =>
+        AdditionalAttributes != null
+        && AdditionalAttributes.TryGetValue("class", out var c)
+        && c is string s
+        && !string.IsNullOrEmpty(s)
+            ? $"bb-floating {s}"
+            : "bb-floating";
+
+    // AdditionalAttributes minus style (merged into the frozen style) and class (merged into
+    // WrapperClass) so neither can overwrite the frozen wrapper attributes via @attributes.
+    private Dictionary<string, object>? NonStyleClassAttributes
     {
-        if (AnchorElement == null || !AnchorElement.HasValue)
+        get
         {
-            Logger.LogWarning("FloatingPortal '{PortalId}' - AnchorElement is null, positioning may not work correctly", PortalId);
-            return;
-        }
-
-        try
-        {
-            // Construct placement string from Side and Align
-            var placement = Align == PopoverAlign.Center ? Side.ToValue() : $"{Side.ToValue()}-{Align.ToValue()}";
-
-            var options = new PositioningOptions
+            if (AdditionalAttributes == null)
             {
-                Placement = placement,
-                Offset = Offset,
-                MatchReferenceWidth = MatchAnchorWidth,
-                Strategy = Strategy,
-                Flip = true,  // Enable flip to opposite side when not enough space
-                Shift = true  // Enable shift to keep in viewport
-            };
-
-            // Compute position using the portal content ref
-            var position = await PositioningService.ComputePositionAsync(
-                AnchorElement.Value,
-                _portalContentRef,
-                options);
-
-            // Store position in Blazor state so it survives re-renders
-            _positionLeft = position.X;
-            _positionTop = position.Y;
-
-            // Notify if placement changed (e.g., flipped from bottom to top)
-            if (_currentPlacement != position.Placement && OnPlacementChanged.HasDelegate)
-            {
-                _currentPlacement = position.Placement;
-                await OnPlacementChanged.InvokeAsync(position.Placement);
+                return null;
             }
 
-            // Apply position via JS for initial display
-            await PositioningService.ApplyPositionAsync(_portalContentRef, position, makeVisible: true);
-
-            // Set up auto-update for dynamic positioning (scroll, resize)
-            _positioningCleanup = await PositioningService.AutoUpdateAsync(
-                AnchorElement.Value,
-                _portalContentRef,
-                options);
-        }
-        catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException or ObjectDisposedException)
-        {
-            // Expected during circuit disconnect or module loading failure (e.g. offline)
-        }
-        catch (Exception ex)
-        {
-            LogPositioningFailed(Logger, PortalId, ex);
+            var filtered = new Dictionary<string, object>(AdditionalAttributes);
+            filtered.Remove("style");
+            filtered.Remove("class");
+            return filtered.Count > 0 ? filtered : null;
         }
     }
 
-    /// <summary>
-    /// Gets the initial inline style for the portal content.
-    /// </summary>
-    private string GetInitialStyle()
+    public async ValueTask DisposeAsync()
     {
-        if (!_isPositioned || !IsOpen)
+        if (_disposed)
         {
-            // Use position: fixed with off-screen coordinates to prevent:
-            // 1. Flash at wrong position (fixed doesn't depend on parent context)
-            // 2. Scroll jump (visibility: hidden prevents browser from scrolling to element)
-            // 3. Layout interference (pointer-events: none prevents interaction)
-            // Also applied when IsOpen is false — ensures content hides immediately on close,
-            // without waiting for OnAfterRenderAsync to set _isPositioned = false.
-            return $"position: fixed; z-index: {ZIndex}; top: -9999px; left: -9999px; visibility: hidden; opacity: 0; pointer-events: none;";
+            return;
         }
+        _disposed = true;
 
-        // After positioning, include stored position so it survives Blazor re-renders
-        // This prevents the content from "closing" when parent components re-render
-        // Invariant culture so decimal coordinates always use a dot — locales with a
-        // decimal comma (e.g. de-DE) would otherwise produce invalid CSS (issue #374)
-        return FormattableString.Invariant(
-            $"position: {Strategy.ToValue()}; z-index: {ZIndex}; left: {_positionLeft}px; top: {_positionTop}px; opacity: 1; visibility: visible;");
-    }
+        NotificationService.Unregister(PortalId);
 
-    private string GetMergedStyle()
-    {
-        var baseStyle = GetInitialStyle();
-
-        if (AdditionalAttributes != null && AdditionalAttributes.TryGetValue("style", out var userStyle))
-        {
-            return $"{userStyle}; {baseStyle}";
-        }
-
-        return baseStyle;
-    }
-
-    /// <summary>
-    /// Hides the floating content by disposing positioning, without unregistering the portal.
-    /// Used by ForceMount on close — content stays in DOM but hidden.
-    /// </summary>
-    private async Task HideAsync()
-    {
-        // Dispose positioning auto-update
-        if (_positioningCleanup != null)
-        {
-            await _positioningCleanup.DisposeAsync();
-            _positioningCleanup = null;
-        }
-
-        _isPositioned = false;
-    }
-
-    /// <summary>
-    /// Fully cleans up: hides content AND unregisters the portal from PortalService.
-    /// Used by standard lifecycle (ForceMount=false) and on component disposal.
-    /// </summary>
-    private async Task CleanupAsync()
-    {
-        await HideAsync();
-
-        // Unregister portal when content closes or component disposes
         if (!string.IsNullOrEmpty(PortalId))
         {
             PortalService.UnregisterPortal(PortalId);
         }
 
-        _isMounted = false;
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        // Unsubscribe from portal ready events
-        PortalService.OnPortalRendered -= HandlePortalRendered;
-
-        await CleanupAsync();
+        if (_managerModule != null)
+        {
+            try
+            {
+                // Best-effort close so a disposed portal never strands visible content JS-side.
+                await _managerModule.InvokeVoidAsync("closePortalById", PortalId, "programmatic");
+                await _managerModule.DisposeAsync();
+            }
+            catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException or ObjectDisposedException)
+            {
+                // Expected during circuit disconnect.
+            }
+        }
     }
 }

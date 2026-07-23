@@ -43,6 +43,30 @@
         <CodeBlock Source="Components/Combobox/basic.txt" />
     </section>
 
+    <!-- Flip behavior -->
+    <section class="space-y-4">
+        <h2 class="text-2xl font-semibold">Flip Behavior (side control)</h2>
+        <p class="text-sm text-muted-foreground">
+            By default the dropdown opens below and flips above when space is tight (<code>Auto</code>). On a
+            cramped/mobile viewport that can flip it off the top of the page where its search input is
+            unreachable. <code>BottomOnly</code> pins it below (so it stays anchored to the trigger and
+            scrolls internally); <code>TopOnly</code> pins it above. The same
+            <code>FlipBehavior</code> parameter is available on Select, MultiSelect, DropdownMenu, and the
+            date/time/color pickers.
+        </p>
+
+        <div class="flex flex-wrap gap-4">
+            <BbCombobox TValue="string" Options="frameworks" @bind-Value="selectedFlip"
+                     FlipBehavior="FloatingFlipBehavior.BottomOnly"
+                     Placeholder="BottomOnly (never flips up)" PopoverWidth="w-[240px]" />
+            <BbCombobox TValue="string" Options="frameworks" @bind-Value="selectedFlipTop"
+                     FlipBehavior="FloatingFlipBehavior.TopOnly"
+                     Placeholder="TopOnly (always above)" PopoverWidth="w-[240px]" />
+        </div>
+
+        <CodeBlock Source="Components/Combobox/flip-behavior.txt" />
+    </section>
+
     <!-- Language Selector -->
     <section class="space-y-4">
         <h2 class="text-2xl font-semibold">Programming Language</h2>
@@ -669,6 +693,9 @@
                 <ApiParameter Name="ChildContent" Type="RenderFragment?">
                     Content for compositional mode. Use ComboboxItem components as children.
                 </ApiParameter>
+                <ApiParameter Name="FlipBehavior" Type="FloatingFlipBehavior" Default="Auto">
+                    How the dropdown chooses its side. <code>Auto</code> opens below and flips up when space is tight; <code>BottomOnly</code> pins it below (recommended on cramped/mobile viewports so it can't flip off the top of the page); <code>TopOnly</code> pins it above. Available on Select, MultiSelect, DropdownMenu, and the date/time/color pickers too; on compositional Popover/DropdownMenu/Tooltip content use the <code>Flip</code> bool with <code>Side</code>.
+                </ApiParameter>
             </ApiReference>
 
             <ApiReference ComponentName="ComboboxItem&lt;TValue&gt;">
@@ -719,6 +746,8 @@
 @code {
     // Basic example
     private string? selectedFramework;
+    private string? selectedFlip;
+    private string? selectedFlipTop;
 
     // Language example
     private string? selectedLanguage;

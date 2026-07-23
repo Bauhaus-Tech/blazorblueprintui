@@ -7,11 +7,13 @@ const cleanupRegistry = new Map();
 /**
  * Loads Floating UI from preloaded global or bundled local file.
  * No external CDN dependency — the library ships with the package.
+ * Exported so floating-open.js can subscribe its own auto-update callback
+ * against the same library instance.
  */
-async function loadFloatingUI() {
+export async function loadFloatingUI() {
     if (floatingUI) return floatingUI;
 
-    // Check for preloaded global first (from App.razor script)
+    // Check for preloaded global first (set by portal.js's top-level preload)
     if (window.FloatingUIDOM) {
         floatingUI = window.FloatingUIDOM;
         return floatingUI;
@@ -138,6 +140,46 @@ export async function computePosition(reference, floating, options = {}) {
 }
 
 /**
+ * Reveals a positioned floating element: makes it visible and dispatches the
+ * blazorblueprint:visible event, on the next animation frame so the position
+ * applied just before this call has already been painted.
+ * @param {HTMLElement} floating - The floating element
+ */
+export function reveal(floating) {
+    requestAnimationFrame(() => {
+        // Use setProperty with 'important' to override any CSS animations/transitions
+        floating.style.setProperty('visibility', 'visible', 'important');
+        floating.style.setProperty('opacity', '1', 'important');
+        floating.style.setProperty('pointer-events', 'auto', 'important');
+
+        // Dispatch event to signal element is now visible and positioned
+        floating.dispatchEvent(new CustomEvent('blazorblueprint:visible', { bubbles: true }));
+    });
+}
+
+/**
+ * Reverses reveal(): hides the floating element JS-side. reveal() writes visibility/opacity/
+ * pointer-events with !important, which survive until Blazor re-renders the style attribute.
+ * Under a ForceMount close whose portal refresh is dropped mid-render, that re-render can be
+ * lost — leaving the content stuck visible. Clearing the reveal here makes close reliably hide
+ * the element regardless of whether Blazor's re-render lands.
+ *
+ * Note: this does NOT cancel reveal()'s pending requestAnimationFrame. Correctness relies on a
+ * close always arriving at least one server round trip after the open, so the reveal rAF has
+ * long since fired. If an optimistic JS-side open/close is ever added (PLAN §9), a same-frame
+ * close would need to cancel that rAF to avoid the reveal re-showing after this conceal.
+ * @param {HTMLElement} floating - The floating element previously passed to reveal().
+ */
+export function conceal(floating) {
+    if (!floating) {
+        return;
+    }
+    floating.style.setProperty('visibility', 'hidden', 'important');
+    floating.style.setProperty('opacity', '0', 'important');
+    floating.style.setProperty('pointer-events', 'none', 'important');
+}
+
+/**
  * Applies computed position to a floating element.
  * @param {HTMLElement} floating - The floating element
  * @param {Object} position - Position result from computePosition
@@ -158,18 +200,8 @@ export function applyPosition(floating, position, makeVisible = false) {
     });
 
     // If makeVisible is true, show the element after positioning
-    // Set all visibility-related properties to ensure the element is fully visible
     if (makeVisible) {
-        // Use requestAnimationFrame to ensure position is applied before visibility
-        requestAnimationFrame(() => {
-            // Use setProperty with 'important' to override any CSS animations/transitions
-            floating.style.setProperty('visibility', 'visible', 'important');
-            floating.style.setProperty('opacity', '1', 'important');
-            floating.style.setProperty('pointer-events', 'auto', 'important');
-
-            // Dispatch event to signal element is now visible and positioned
-            floating.dispatchEvent(new CustomEvent('blazorblueprint:visible', { bubbles: true }));
-        });
+        reveal(floating);
     }
 }
 

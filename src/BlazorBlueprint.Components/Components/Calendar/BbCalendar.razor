@@ -99,6 +99,7 @@
                                                 class="@GetDayClasses(day.Value, isSelected, isDisabled, isFocused, isOutside)"
                                                 disabled="@isDisabled"
                                                 tabindex="@(isFocused ? 0 : -1)"
+                                                data-autofocus="@(isFocused ? "true" : null)"
                                                 @onclick="@(() => SelectDate(day.Value))"
                                                 @onclick:stopPropagation="true"
                                                 @onfocus="@(() => HandleDayFocus(day.Value))">

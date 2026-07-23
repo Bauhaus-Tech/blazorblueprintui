@@ -10,6 +10,17 @@ public partial class BbDateRangePicker : ComponentBase
 {
     [Inject] private IBbLocalizer Localizer { get; set; } = default!;
 
+    /// <summary>
+    /// Gets or sets how the popover chooses its side. <see cref="FloatingFlipBehavior.Auto"/> (default)
+    /// opens below and flips up when space is tight; <see cref="FloatingFlipBehavior.BottomOnly"/> pins
+    /// it below (recommended on cramped/mobile viewports so it can't flip off the top of the page).
+    /// </summary>
+    [Parameter]
+    public FloatingFlipBehavior FlipBehavior { get; set; } = FloatingFlipBehavior.Auto;
+
+    private PopoverSide _flipSide => FlipBehavior.Resolve().Side;
+    private bool _flipEnabled => FlipBehavior.Resolve().Flip;
+
     private bool _isOpen;
     private DateTime _displayMonth1;
     private DateTime _displayMonth2;
@@ -280,6 +291,26 @@ public partial class BbDateRangePicker : ComponentBase
             _cachedWeeksMonth1 = null;
             _cachedWeeksMonth2 = null;
         }
+    }
+
+    /// <summary>
+    /// Tracks the popover open state and resets the visible month(s) each time the picker opens
+    /// (PLAN-JS-0-RTT.md P5). Under the JS-owned trigger the open originates in JS and reaches C#
+    /// through the <c>openChanged</c> notify → <c>OpenChanged</c>; the content stays mounted
+    /// (unconditional ForceMount), so this state-driven reset replaces the mount/unmount reset. The
+    /// reset re-renders the calendar inside the already-open, JS-owned panel — an accepted
+    /// calendar-interior render (§P5), which the freeze contract keeps visually stable.
+    /// </summary>
+    private void HandleOpenChanged(bool isOpen)
+    {
+        if (isOpen && !_isOpen)
+        {
+            InitializeDisplayMonths();
+            _cachedWeeksMonth1 = null;
+            _cachedWeeksMonth2 = null;
+        }
+
+        _isOpen = isOpen;
     }
 
     private void InitializeDisplayMonths()

@@ -2,18 +2,25 @@
 @namespace BlazorBlueprint.Primitives.Select
 @implements IDisposable
 
-@* SelectItem primitive - headless selectable option *@
+@*
+    SelectItem primitive - headless selectable option.
+    Fully JS-owned visual state (PLAN-JS-0-RTT.md P2). The delegated floating engine writes the
+    focus highlight (data-focused, on hover/keyboard) AND the selection markers (aria-selected /
+    data-state, on click/Enter) live in the browser, so neither is rendered from live C# state here —
+    a changing C# value would clobber what JS wrote on re-render. aria-selected / data-state are
+    rendered as their FROZEN value-at-creation baseline (§1.2). The engine reads data-bb-value-key
+    (this item's registration id, sent back in the valueChanged notify) and data-bb-label (the
+    display text it writes into the trigger). There is no @onclick — selection is 0 round trips.
+*@
 @if (_context != null)
 {
     <div id="@ItemId"
          role="option"
-         aria-selected="@IsSelected.ToString().ToLower()"
-         data-state="@(IsSelected ? "checked" : "unchecked")"
-         data-focused="@(IsFocused ? "true" : null)"
+         aria-selected="@(_initialSelected ? "true" : "false")"
+         data-state="@(_initialSelected ? "checked" : "unchecked")"
          data-disabled="@(Disabled ? "true" : null)"
-         @onclick="HandleClick"
-         @onclick:stopPropagation="true"
-         @onmouseenter="HandleMouseEnter"
+         data-bb-value-key="@_itemId"
+         data-bb-label="@_displayText"
          @attributes="MergedAttributes">
         @if (ChildContent is not null)
         {
@@ -21,7 +28,7 @@
         }
         else
         {
-            @(Text ?? Value?.ToString())
+            @_displayText
         }
     </div>
 }
@@ -31,10 +38,15 @@
     private SelectContext<TValue>? _context { get; set; }
 
     private string _itemId = "";
+    // The display text (Text ?? Value.ToString()), computed once at registration. Rendered as
+    // data-bb-label so JS can write it into the trigger on selection, and as the item's own text
+    // when no ChildContent is supplied.
+    private string? _displayText;
+    // Frozen selection state captured at creation (§1.2). JS owns aria-selected/data-state after
+    // mount; a re-creation (navigation/@key) re-snapshots the current value as a correct baseline.
+    private bool _initialSelected;
 
-    // ShouldRender tracking fields
-    private bool lastIsFocused;
-    private bool lastIsSelected;
+    // ShouldRender tracking field
     private bool lastDisabled;
 
     // MergedAttributes cache fields
@@ -115,8 +127,6 @@
         }
     }
 
-    private int CurrentIndex => _context != null ? _context.GetItemIndex(_itemId) : -1;
-
     private string ItemId => _context != null ? $"{_context.ContentId}-item-{_itemId}" : "";
 
     private bool IsSelected
@@ -132,19 +142,12 @@
         }
     }
 
-    private bool IsFocused => _context != null && _context.FocusedIndex == CurrentIndex;
-
     protected override bool ShouldRender()
     {
-        var currentIsFocused = IsFocused;
-        var currentIsSelected = IsSelected;
-
-        if (currentIsFocused != lastIsFocused ||
-            currentIsSelected != lastIsSelected ||
-            Disabled != lastDisabled)
+        // Selection no longer drives a re-render — aria-selected/data-state are frozen and JS-owned.
+        // Only data-disabled tracks live C# data.
+        if (Disabled != lastDisabled)
         {
-            lastIsFocused = currentIsFocused;
-            lastIsSelected = currentIsSelected;
             lastDisabled = Disabled;
             return true;
         }
@@ -157,51 +160,20 @@
         if (_context == null) return;
 
         // Get display text - either from Text parameter or fallback to Value string
-        var displayText = Text ?? Value?.ToString();
+        _displayText = Text ?? Value?.ToString();
 
-        // Register this item with the context for keyboard navigation
-        _itemId = _context.RegisterItem(Value, Disabled, displayText);
+        // Register this item with the context so the trigger can resolve display text by value.
+        _itemId = _context.RegisterItem(Value, Disabled, _displayText);
 
-        // Initialize ShouldRender tracking to match initial state
-        lastIsFocused = IsFocused;
-        lastIsSelected = IsSelected;
+        // Snapshot the frozen selection baseline and ShouldRender tracking.
+        _initialSelected = IsSelected;
         lastDisabled = Disabled;
-
-        // Subscribe to state changes to update focus
-        _context.OnStateChanged += HandleStateChanged;
-    }
-
-    private void HandleStateChanged()
-    {
-        StateHasChanged();
-    }
-
-    private void HandleClick()
-    {
-        if (_context == null || Disabled || _context.Disabled) return;
-
-        // Get display text - either from Text parameter or fallback to Value string
-        var displayText = Text ?? Value?.ToString();
-
-        _context.SelectValue(Value, displayText);
-    }
-
-    private void HandleMouseEnter()
-    {
-        if (_context == null) return;
-
-        // Update focused index on mouse hover for better UX
-        if (!Disabled && !_context.Disabled)
-        {
-            _context.SetFocusedIndex(CurrentIndex);
-        }
     }
 
     public void Dispose()
     {
         if (_context != null)
         {
-            _context.OnStateChanged -= HandleStateChanged;
             _context.UnregisterItem(_itemId);
         }
     }

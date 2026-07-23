@@ -1,0 +1,19 @@
+<BbDropdownMenu>
+    <BbDropdownMenuTrigger AsChild="true">
+        <BbTooltip>
+            <BbTooltipTrigger>
+                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Icon">
+                    <LucideIcon Name="ellipsis" Size="16" />
+                </BbButton>
+            </BbTooltipTrigger>
+            <BbTooltipContent>
+                More actions
+            </BbTooltipContent>
+        </BbTooltip>
+    </BbDropdownMenuTrigger>
+    <BbDropdownMenuContent>
+        <BbDropdownMenuItem>Edit</BbDropdownMenuItem>
+        <BbDropdownMenuItem>Duplicate</BbDropdownMenuItem>
+        <BbDropdownMenuItem>Delete</BbDropdownMenuItem>
+    </BbDropdownMenuContent>
+</BbDropdownMenu>

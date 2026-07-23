@@ -6,6 +6,57 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## Unreleased — v4.0.0 (JS-owned floating visuals, zero round trips)
+
+This is a **major** release: it moves the entire visual layer of every floating component off the
+Blazor Server round trip and onto the client, so under a 100–300 ms link opening a dropdown, hovering
+an item, filtering, selecting, dismissing, and showing a tooltip are all **instant** (0 blocking
+`.NET→JS` interop). **Public component API is unchanged** — `@bind-Value`, `ValueChanged`,
+`@bind-Open`/`OpenChanged`, and `EditContext` integration behave exactly as before; only the rendering
+of visual state moved. The breaking changes below are confined to the low-level Primitives layer
+(services, a couple of `BbFloatingPortal` parameters, and one internal JS asset) that typical
+consumers of the styled components never touch. See **[V4-MIGRATION-GUIDE.md](./V4-MIGRATION-GUIDE.md)**.
+
+### Changed
+
+- **Floating visuals are now JS-owned — open/close/hover/highlight/selection/filter/Escape/click-outside cost 0 server round trips** — JS became the single authority over floating-visual DOM state (`data-state`, position, `data-side`, focus highlight, checkmarks, the trigger label, chips, filtered visibility). C# supplies structure + data at render time (a constant `data-bb-floating` config blob and per-item metadata) and receives fire-and-forget, state-bearing `JS→C#` notifications that never block the UI, so `@bind`/forms stay in sync without a round trip on the interaction path. This also structurally removes the flicker/double-paint class of bug (two authorities writing the same DOM): every visual-state attribute C# renders is now *frozen* (rendered once, never re-written), so a re-render can't clobber what JS wrote. Applies to `BbSelect`, `BbCombobox`, `BbMultiSelect`, `BbDropdownMenu`, `BbPopover`, `BbDateRangePicker` (and the date/time pickers built on the same Popover), and `BbTooltip`.
+- **Tooltip hover/focus open+close and its show/hide delays are JS-owned** — Hovering or focusing a tooltip trigger opens it after the (JS-applied) `DelayDuration`, and leaving/blurring closes it after `HideDelay`, with no server round trip. Composite triggers are supported: one element can be both a tooltip hover trigger and an ancestor's click trigger (e.g. a `BbDropdownMenu` button) — each wires independently. `aria-describedby` on the trigger is now always set (valid ARIA, associates the description even while hidden).
+- **`OnContentReady` (Popover) now fires from the JS open notification** — content becomes visible ~1 round trip *before* the C# `OnContentReady`/`Context.NotifyContentReady` event, rather than gating on it. Focus management that relied on the event still works; code that assumed the event fired *before* the content painted should move to `data-autofocus`.
+- **`BbFloatingPortal` parameters retained for compatibility but now ignored** — the portal is frozen, so `ForceMount`, `BehaviorsProvider`, `OnReady`, and `AnchorElement` no longer have any effect (behaviors are declared via the new `Config`, JS positions by `TriggerId`, and content is always mounted). They remain on the type so existing markup compiles; a future major will remove them.
+- **The closed-portal baseline CSS ships in the auto-loaded `blazorblueprint.css` bundle** — `.bb-floating[data-state=closed]{…}` (the functional hiding that C# used to render inline) is authored into the Components stylesheet, so no consumer change is needed. Headless Primitives-only consumers must include the documented snippet (see `docs/floating-authority.md`).
+
+### Added
+
+- **`FlipBehavior` — control which side a floating surface opens on** — By default a dropdown opens below the trigger and flips above it when space is tight; on a cramped/mobile viewport that can flip the surface off the top of the page where its search input is unreachable. The new `FloatingFlipBehavior` (`Auto` / `BottomOnly` / `TopOnly`) parameter pins the side so it can't flip off-screen — `BottomOnly` keeps it anchored below the trigger with the content scrolling internally. Exposed as `FlipBehavior` on `BbSelect`, `BbCombobox`, `BbMultiSelect`, and the date/time/color pickers; as a `Flip` bool (with `Side`) on the compositional `BbPopoverContent`, `BbDropdownMenuContent`, `BbTooltipContent`, and the primitive `BbFloatingPortal`. Default `Auto` — existing behavior is unchanged.
+- **`FloatingConfig`** (Primitives) — the declarative behavior/semantics record a content component supplies to `BbFloatingPortal`; serialized once into the `data-bb-floating` blob the JS engine reads (kind, trigger semantics, single-open group, click-outside/escape/keyboard behaviors, close-on-select, and the Tooltip `ShowDelay`/`HideDelay`).
+- **`IFloatingNotificationService` + `FloatingNotificationService`** (Primitives) — the one-per-circuit dispatcher that delivers fire-and-forget `JS→C#` value/open notifications; registered by `AddBlazorBlueprintPrimitives()`.
+- **`TriggerContext.TriggerAttributes`** — frozen JS-owned trigger markers a JS-owned `AsChild` child (`BbButton`) splats onto its root element instead of wiring a Blazor click, so an AsChild trigger opens at 0 round trips.
+- **`PortalId` on `PopoverContext` / `DropdownMenuContext` / `TooltipContext`** — the single id the JS engine keys on (also the portal wrapper's DOM id).
+- **`BbFloatingPortal`: `Config`, `IsOpenChanged`, `OnValueNotified`, `RestoreFocusOnClose`, `TriggerId`, `ContentId`; `BbPopoverContent`: `FloatingKind`, `OnValueNotified`, `OnPortalIdReady`** — the plumbing content components use to declare their config and receive JS notifications (additive; the generic Popover is byte-identical by default).
+- **API-surface snapshot now gates public non-component types** — the test-time API baseline gained a `## Types` section covering public classes/records/structs (contexts, `FloatingConfig`, `TriggerContext`, …), so changes to those public contracts are caught, not just component parameters.
+
+### Removed
+
+- **BREAKING: `IDropdownManagerService` + `DropdownManagerService`** (and their DI registration) — single-open-at-a-time is now enforced JS-side per component kind, so the C# coordinator is gone. Remove any `@inject IDropdownManagerService`; the behavior it provided (only one Select open at a time) is unchanged and automatic.
+- **BREAKING: `BbFloatingPortal.OnPlacementChanged`** — JS writes `data-side` on the content element directly; the callback had no consumers left.
+- **BREAKING: `TriggerContext.SuppressPointerEventsWhenOpen`** — the JS-owned open-only trigger semantics subsume the pointer-events guard it drove.
+- **BREAKING: the internal `match-trigger-width.js` Primitives asset** — width matching is owned by the Floating-UI `size` middleware; nothing imported the module. (`MatchTriggerWidth`/`MatchAnchorWidth` parameters are unchanged.)
+
+---
+
+## 2026-07-18
+
+### Changed
+
+- **Floating components open near-instantly under Blazor Server (batched open + ForceMount)** — Opening any floating component (`BbSelect`, `BbPopover`, `BbDropdownMenu`, `BbCombobox`, `BbMultiSelect`, `BbDatePicker`, `BbDateRangePicker`, `BbDateTimePicker`, `BbTooltip`) previously made 5–9 sequential awaited JS interop calls — each a full SignalR round trip — so on a 100–300 ms link a dropdown took roughly 0.5–2 s to appear. The open path is now a single batched `openFloating` call (positioning, reveal, focus, and click-outside/keyboard wiring happen in one hop via the new `IFloatingService` on the Primitives layer), and content is kept mounted so opening also skips the portal-registration render round trip. Net: the interop portion of an open drops to one round trip and a whole open to ~3–4 network round trips. Focus is handled JS-side via `data-autofocus` on reveal, so components no longer make a separate focus interop call.
+- **`ForceMount` defaults to `true` for `BbPopoverContent`; `BbSelect` and `BbDropdownMenu` keep their content mounted** — Content stays in the DOM (hidden) while closed so opening skips a render round trip, and CSS exit animations are enabled. This **supersedes** the earlier `BbSelect` change that set `ForceMount=false` so items existed in the DOM only while open — a deliberate reversal that trades a larger idle DOM for a faster open. Open/close state remains driven by C# (Combobox/MultiSelect search text resets on close; date-picker calendars reset to the selected month on each open), so persisted content does not leak stale state.
+
+### Fixed
+
+- **Floating content `data-side` went stale after a scroll flip** — When scrolling flipped a popover/dropdown from `bottom` to `top` (or vice versa) while open, the `data-side` attribute kept its original value, so side-based styles and animations pointed the wrong way. The batched-open engine now rewrites `data-side` on the content element both at open and whenever auto-update flips the placement.
+
+---
+
 ## 2026-07-15
 
 ### Added

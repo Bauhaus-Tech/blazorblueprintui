@@ -15,18 +15,39 @@
         <circle cx="11" cy="11" r="8"></circle>
         <path d="m21 21-4.35-4.35"></path>
     </svg>
-    <input @ref="_inputRef"
-           type="text"
-           placeholder="@Placeholder"
-           disabled="@Disabled"
-           value="@_displayValue"
-           @oninput="HandleInput"
-           @onkeydown="HandleKeyDown"
-           class="flex h-11 w-full rounded-md bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 ml-2"
-           role="combobox"
-           aria-autocomplete="list"
-           aria-expanded="true"
-           aria-controls="@Context?.ListId" />
+    @if (JsMode)
+    {
+        @* JS-owned filtering (P3): an uncontrolled input the browser owns — no @oninput/@onkeydown
+           (those would round-trip per keystroke), no C# value binding. command-filter.js reads it. *@
+        <input @ref="_inputRef"
+               type="text"
+               placeholder="@Placeholder"
+               disabled="@Disabled"
+               data-bb-command-input
+               class="flex h-11 w-full rounded-md bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 ml-2"
+               role="combobox"
+               aria-autocomplete="list"
+               aria-expanded="true"
+               aria-controls="@Context?.ListId"
+               @attributes="AdditionalAttributes" />
+    }
+    else
+    {
+        <input @ref="_inputRef"
+               type="text"
+               placeholder="@Placeholder"
+               disabled="@Disabled"
+               value="@_displayValue"
+               data-bb-command-input
+               @oninput="HandleInput"
+               @onkeydown="HandleKeyDown"
+               class="flex h-11 w-full rounded-md bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 ml-2"
+               role="combobox"
+               aria-autocomplete="list"
+               aria-expanded="true"
+               aria-controls="@Context?.ListId"
+               @attributes="AdditionalAttributes" />
+    }
 </div>
 
 @code {
@@ -36,6 +57,12 @@
 
     [CascadingParameter]
     public CommandContext? Context { get; set; }
+
+    /// <summary>
+    /// Whether filtering/keyboard nav is JS-owned (P3). Set once by the parent BbCommand before
+    /// children render, so the input picks the uncontrolled JS-owned form on its first render.
+    /// </summary>
+    private bool JsMode => Context?.JsFiltering == true;
 
     /// <summary>
     /// Gets or sets additional CSS classes to apply to the input container.
@@ -60,6 +87,13 @@
     /// </summary>
     [Parameter]
     public bool AutoFocus { get; set; }
+
+    /// <summary>
+    /// Additional attributes splatted onto the underlying input element. Enables passing
+    /// e.g. <c>data-autofocus</c> so a floating portal focuses the input JS-side on reveal.
+    /// </summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
 
     /// <summary>
     /// Gets or sets whether debounce is disabled. When false (default), input is debounced.

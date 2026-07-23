@@ -1,35 +1,34 @@
 @typeparam TValue
 @namespace BlazorBlueprint.Primitives.Select
 
-@* SelectTrigger primitive - headless button that opens the select dropdown *@
+@*
+    SelectTrigger primitive — headless button that opens the select dropdown.
+    JS-owned (PLAN-JS-0-RTT.md P1d): the delegated floating engine handles click/keyboard via the
+    `data-bb-trigger` marker (= the portal id) and owns the `aria-expanded`/`data-state` that vary
+    with open state — both rendered here as their frozen closed values so C# re-renders never clobber
+    the live values JS writes. No `@onclick`/`@onkeydown`; opening the dropdown is 0 round trips.
+*@
 @if (_context != null)
 {
     <button type="button"
             id="@_context.TriggerId"
-            @ref="_buttonElement"
             role="combobox"
-            aria-expanded="@_context.IsOpen.ToString().ToLower()"
+            aria-expanded="false"
             aria-controls="@_context.ContentId"
             aria-haspopup="listbox"
             aria-disabled="@_context.Disabled.ToString().ToLower()"
             aria-required="@(_context.Required ? "true" : null)"
             disabled="@_context.Disabled"
-            data-state="@(_context.IsOpen ? "open" : "closed")"
-            @onclick="HandleClick"
-            @onkeydown="HandleKeyDown"
-            @onkeydown:preventDefault="@_shouldPreventDefault"
+            data-state="closed"
+            data-bb-trigger="@_context.PortalId"
             @attributes="FilteredAttributes">
         @ChildContent
     </button>
 }
 
 @code {
-    private bool _shouldPreventDefault;
-
     [CascadingParameter]
     private SelectContext<TValue>? _context { get; set; }
-
-    private ElementReference _buttonElement;
 
     /// <summary>
     /// Content to render inside the trigger button.
@@ -74,42 +73,6 @@
             && !string.IsNullOrEmpty(customId))
         {
             _context.SetTriggerId(customId);
-        }
-    }
-
-    private void HandleClick()
-    {
-        _context?.Toggle(_buttonElement);
-    }
-
-    private void HandleKeyDown(KeyboardEventArgs args)
-    {
-        if (_context == null || _context.Disabled)
-        {
-            _shouldPreventDefault = false;
-            return;
-        }
-
-        switch (args.Key)
-        {
-            case "Enter":
-            case " ": // Space
-            case "ArrowDown":
-            case "ArrowUp":
-                _shouldPreventDefault = true;
-                _context.Open(_buttonElement);
-                break;
-            case "Escape":
-                _shouldPreventDefault = true;
-                if (_context.IsOpen)
-                {
-                    // Escape is an intentional dismiss — return focus to the trigger.
-                    _context.Close(restoreFocus: true);
-                }
-                break;
-            default:
-                _shouldPreventDefault = false;
-                break;
         }
     }
 }

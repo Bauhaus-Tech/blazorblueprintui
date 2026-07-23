@@ -6,14 +6,59 @@
 <CascadingValue Value="this" IsFixed="true">
 <div class="@ContainerClass">
     <BbPopover Open="_isOpen" OpenChanged="HandleOpenChanged" RestoreFocusOnClose="_restoreFocusOnClose">
+        @* aria-expanded is NOT set here (P6): the JS-owned trigger freezes it to "false" and JS
+           writes the live value on open/close at 0 round trips; a live C# binding would clobber it. *@
         <BbPopoverTrigger AsChild="false" role="combobox"
-                        aria-expanded="@_isOpen.ToString().ToLower()"
                         aria-controls="@($"{Id}-listbox")"
                         aria-haspopup="listbox"
                         aria-multiselectable="true"
                         aria-describedby="@AriaDescribedBy"
                         disabled="@Disabled"
                         class="@TriggerCssClass">
+            @if (_jsOwned)
+            {
+                @* JS-owned chips (P4b): a frozen initial snapshot + a hidden clone prototype; the
+                   delegated engine owns the chip list, "+N more", placeholder and clear-button
+                   visibility from first interaction. C# emits the frozen snapshot forever, so its
+                   re-renders diff-no-op and never clobber what JS wrote. *@
+                <div id="@($"{Id}-chips")"
+                     data-bb-chip-list
+                     data-bb-ms-listbox="@($"{Id}-listbox")"
+                     data-bb-max-tags="@MaxDisplayTags"
+                     class="@TagListClass">
+                    @foreach (var value in _initialSelectedValues.Take(MaxDisplayTags > 0 ? MaxDisplayTags : int.MaxValue))
+                    {
+                        @ChipMarkup(GetDisplayText(value), ItemKey(value))
+                    }
+                    @if (!SingleLine)
+                    {
+                        <span data-bb-chip-overflow class="text-xs text-muted-foreground" hidden="@(InitialOverflow == 0)">+@InitialOverflow more</span>
+                    }
+                    <span data-bb-chip-placeholder class="text-muted-foreground" hidden="@(_initialSelectedValues.Count > 0)">@EffectivePlaceholder</span>
+                    <div data-bb-chip-template hidden aria-hidden="true">
+                        @ChipMarkup(null, null)
+                    </div>
+                </div>
+                <div class="flex shrink-0 items-center gap-1 ml-2">
+                    @if (SingleLine)
+                    {
+                        <span data-bb-chip-overflow class="shrink-0 whitespace-nowrap text-xs text-muted-foreground" hidden="@(InitialOverflow == 0)">+@InitialOverflow more</span>
+                    }
+                    <span role="button"
+                          tabindex="0"
+                          data-bb-chip-clear
+                          data-bb-no-trigger
+                          data-bb-ms-listbox="@($"{Id}-listbox")"
+                          hidden="@(_initialSelectedValues.Count == 0)"
+                          class="rounded-sm opacity-70 hover:opacity-100 focus:outline-none"
+                          aria-label="@Localizer["MultiSelect.Clear"]">
+                        <LucideIcon Name="x" Size="14" Class="h-3.5 w-3.5" />
+                    </span>
+                    <LucideIcon Name="chevron-down" Size="16" Class="h-4 w-4 shrink-0 opacity-50" />
+                </div>
+            }
+            else
+            {
             <div class="@TagListClass">
                 @if (HasSelectedItems)
                 {
@@ -21,8 +66,13 @@
                     {
                         <BbBadge @key="value" Variant="BadgeVariant.Secondary" Class="@TagBadgeClass">
                             @GetDisplayText(value)
+                            @* data-bb-no-trigger: this control lives inside the JS-owned trigger
+                               button, so the delegated (capture-phase) engine must not toggle the
+                               panel on its click/keydown — the bubble-phase @onclick:stopPropagation
+                               cannot cancel a capture-phase listener. *@
                             <button type="button"
                                     class="@TagRemoveButtonCssClass"
+                                    data-bb-no-trigger
                                     aria-label="@($"Remove {GetDisplayText(value)}")"
                                     @onclick="GetRemoveHandler(value)"
                                     @onclick:stopPropagation="true">
@@ -51,6 +101,7 @@
                 {
                     <button type="button"
                             class="rounded-sm opacity-70 hover:opacity-100 focus:outline-none"
+                            data-bb-no-trigger
                             aria-label="@Localizer["MultiSelect.Clear"]"
                             @onclick="ClearAll"
                             @onclick:stopPropagation="true">
@@ -59,14 +110,19 @@
                 }
                 <LucideIcon Name="chevron-down" Size="16" Class="h-4 w-4 shrink-0 opacity-50" />
             </div>
+            }
         </BbPopoverTrigger>
 
-        <BbPopoverContent Side="@PopoverSide.Bottom"
+        <BbPopoverContent Side="@_flipSide"
+                        Flip="@_flipEnabled"
                         Align="@PopoverAlign.Start"
                         CloseOnClickOutside="@AutoClose"
                         CloseOnEscape="false"
                         OnClickOutside="@GetClickOutsideHandler()"
                         OnContentReady="@HandleContentReady"
+                        FloatingKind="@(_jsOwned ? "multiselect" : "popover")"
+                        OnValueNotified="@HandleValuesNotified"
+                        OnPortalIdReady="@(id => _portalId = id)"
                         MatchTriggerWidth="@MatchTriggerWidth"
                         Class="@(MatchTriggerWidth ? "!p-0" : $"{PopoverWidth} !p-0")">
             @* Re-cascade through the portal so MultiSelectItem can resolve the CascadingParameter *@
@@ -86,19 +142,82 @@
                     <circle cx="11" cy="11" r="8"></circle>
                     <path d="m21 21-4.35-4.35"></path>
                 </svg>
-                <input @ref="_searchInputRef"
-                       id="@($"{Id}-search")"
-                       type="text"
-                       placeholder="@EffectiveSearchPlaceholder"
-                       @bind="_searchQuery"
-                       @bind:event="oninput"
-                       @bind:after="HandleSearchQueryChangedAsync"
-                       class="flex h-11 w-full rounded-md bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 ml-2" />
+                @if (_jsOwned)
+                {
+                    @* JS-owned filtering (P4a): an uncontrolled input the delegated engine reads —
+                       no @bind (that would round-trip per keystroke). *@
+                    <input @ref="_searchInputRef"
+                           id="@($"{Id}-search")"
+                           type="text"
+                           data-autofocus
+                           data-bb-ms-input
+                           placeholder="@EffectiveSearchPlaceholder"
+                           class="flex h-11 w-full rounded-md bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 ml-2" />
+                }
+                else
+                {
+                    <input @ref="_searchInputRef"
+                           id="@($"{Id}-search")"
+                           type="text"
+                           data-autofocus
+                           placeholder="@EffectiveSearchPlaceholder"
+                           @bind="_searchQuery"
+                           @bind:event="oninput"
+                           @bind:after="HandleSearchQueryChangedAsync"
+                           class="flex h-11 w-full rounded-md bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 ml-2" />
+                }
             </div>
 
             @* Items list section *@
-            <div id="@($"{Id}-listbox")" @ref="_listboxScrollRef" @onscroll="HandleListboxScroll" role="listbox" aria-multiselectable="true" class="max-h-[300px] overflow-y-auto p-1">
-                @if (IsCompositionalMode)
+            <div id="@($"{Id}-listbox")" @ref="_listboxScrollRef" @onscroll="HandleListboxScroll" role="listbox" aria-multiselectable="true"
+                 data-bb-multiselect="@(_jsOwned ? "js" : "external")" data-bb-ms-chips="@(_jsOwned ? $"{Id}-chips" : null)" class="max-h-[300px] overflow-y-auto p-1">
+                @if (_jsOwned)
+                {
+                    @* JS-owned Options-mode listbox (P4a): all options always rendered; JS filters via
+                       `hidden` and toggles the frozen data-state markers at 0 round trips. *@
+                    @if (ShowSelectAll)
+                    {
+                        var initialSelectAll = InitialSelectAllState();
+                        <div role="option"
+                             data-bb-ms-selectall
+                             aria-selected="@(initialSelectAll == SelectAllState.All ? "true" : "false")"
+                             class="@ItemCssClass">
+                            <div role="checkbox"
+                                 data-state="@(initialSelectAll switch { SelectAllState.All => "checked", SelectAllState.Indeterminate => "indeterminate", _ => "unchecked" })"
+                                 aria-checked="@(initialSelectAll switch { SelectAllState.All => "true", SelectAllState.Indeterminate => "mixed", _ => "false" })"
+                                 aria-label="@EffectiveSelectAllLabel"
+                                 class="@CheckboxCssClass">
+                                <LucideIcon Name="check" Size="14" Class="h-3.5 w-3.5 stroke-current opacity-0 group-data-[state=checked]:opacity-100" />
+                                <LucideIcon Name="minus" Size="14" Class="h-3.5 w-3.5 stroke-current opacity-0 group-data-[state=indeterminate]:opacity-100" />
+                            </div>
+                            <span class="font-medium">@EffectiveSelectAllLabel</span>
+                        </div>
+                        <BbSeparator Decorative="false" Class="my-1" />
+                    }
+                    @foreach (var option in Options!)
+                    {
+                        var initiallyChecked = InitiallyChecked(option.Value);
+                        <div @key="option.Value"
+                             role="option"
+                             data-bb-ms-search="@option.Text"
+                             data-bb-value-key="@ItemKey(option.Value)"
+                             data-state="@(initiallyChecked ? "checked" : "unchecked")"
+                             aria-selected="@(initiallyChecked ? "true" : "false")"
+                             class="@ItemCssClass">
+                            <div role="checkbox"
+                                 data-state="@(initiallyChecked ? "checked" : "unchecked")"
+                                 aria-checked="@(initiallyChecked ? "true" : "false")"
+                                 aria-label="@option.Text"
+                                 class="@CheckboxCssClass">
+                                <LucideIcon Name="check" Size="14" Class="h-3.5 w-3.5 stroke-current opacity-0 group-data-[state=checked]:opacity-100" />
+                            </div>
+                            <span>@option.Text</span>
+                        </div>
+                    }
+                    @* JS-owned empty state: always rendered with a hidden baseline; JS reveals it. *@
+                    <div class="py-6 text-center text-sm text-muted-foreground" data-bb-ms-empty hidden>@EffectiveEmptyMessage</div>
+                }
+                else if (IsCompositionalMode)
                 {
                     @* Compositional mode: Select All + ChildContent *@
                     @if (ShowSelectAll && _itemTextRegistry.Count > 0)
@@ -113,14 +232,9 @@
                                       Indeterminate="@(selectAllState == SelectAllState.Indeterminate)"
                                       class="@CheckboxCssClass"
                                       AriaLabel="@EffectiveSelectAllLabel">
-                                @if (selectAllState == SelectAllState.All)
-                                {
-                                    <LucideIcon Name="check" Size="14" Class="h-3.5 w-3.5 stroke-current" />
-                                }
-                                else if (selectAllState == SelectAllState.Indeterminate)
-                                {
-                                    <LucideIcon Name="minus" Size="14" Class="h-3.5 w-3.5 stroke-current" />
-                                }
+                                @* Both icons always rendered; visibility CSS-keyed on the checkbox data-state (P4a). *@
+                                <LucideIcon Name="check" Size="14" Class="h-3.5 w-3.5 stroke-current opacity-0 group-data-[state=checked]:opacity-100" />
+                                <LucideIcon Name="minus" Size="14" Class="h-3.5 w-3.5 stroke-current opacity-0 group-data-[state=indeterminate]:opacity-100" />
                             </BlazorBlueprint.Primitives.Checkbox.BbCheckbox>
                             <span class="font-medium">@EffectiveSelectAllLabel</span>
                         </div>
@@ -154,14 +268,9 @@
                                           Indeterminate="@(selectAllState == SelectAllState.Indeterminate)"
                                           class="@CheckboxCssClass"
                                           AriaLabel="@EffectiveSelectAllLabel">
-                                    @if (selectAllState == SelectAllState.All)
-                                    {
-                                        <LucideIcon Name="check" Size="14" Class="h-3.5 w-3.5 stroke-current" />
-                                    }
-                                    else if (selectAllState == SelectAllState.Indeterminate)
-                                    {
-                                        <LucideIcon Name="minus" Size="14" Class="h-3.5 w-3.5 stroke-current" />
-                                    }
+                                    @* Both icons always rendered; visibility CSS-keyed on the checkbox data-state (P4a). *@
+                                    <LucideIcon Name="check" Size="14" Class="h-3.5 w-3.5 stroke-current opacity-0 group-data-[state=checked]:opacity-100" />
+                                    <LucideIcon Name="minus" Size="14" Class="h-3.5 w-3.5 stroke-current opacity-0 group-data-[state=indeterminate]:opacity-100" />
                                 </BlazorBlueprint.Primitives.Checkbox.BbCheckbox>
                                 <span class="font-medium">@EffectiveSelectAllLabel</span>
                             </div>
@@ -184,10 +293,8 @@
                                 <BlazorBlueprint.Primitives.Checkbox.BbCheckbox Checked="@isSelected"
                                           class="@CheckboxCssClass"
                                           AriaLabel="@displayText">
-                                    @if (isSelected)
-                                    {
-                                        <LucideIcon Name="check" Size="14" Class="h-3.5 w-3.5 stroke-current" />
-                                    }
+                                    @* Always rendered; visibility CSS-keyed on the checkbox data-state (P4a). *@
+                                    <LucideIcon Name="check" Size="14" Class="h-3.5 w-3.5 stroke-current opacity-0 group-data-[state=checked]:opacity-100" />
                                 </BlazorBlueprint.Primitives.Checkbox.BbCheckbox>
                                 <span>@displayText</span>
                             </div>
@@ -228,3 +335,26 @@
     </BbPopover>
 </div>
 </CascadingValue>
+
+@code {
+    // Shared chip markup for the JS-owned trigger (P4b): rendered once per initial value (frozen
+    // snapshot) AND as the hidden clone prototype, so the two are structurally identical by
+    // construction. A null label/key produces the empty prototype the engine clones per selection.
+    private RenderFragment ChipMarkup(string? label, string? key) => __builder =>
+    {
+        @* role=button span, not a <button> — the chip lives inside the trigger <button>, and nested
+           buttons are invalid HTML (AngleSharp/browsers reparent them). JS handles the click. *@
+        <span data-bb-chip class="@ChipBadgeClass">
+            <span data-bb-chip-label>@label</span>
+            <span role="button"
+                  tabindex="0"
+                  data-bb-chip-remove
+                  data-bb-no-trigger
+                  data-bb-value-key="@key"
+                  class="@TagRemoveButtonCssClass"
+                  aria-label="@(label is null ? null : $"Remove {label}")">
+                <LucideIcon Name="x" Size="12" Class="h-3 w-3" />
+            </span>
+        </span>
+    };
+}

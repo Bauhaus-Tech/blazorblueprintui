@@ -1,0 +1,18 @@
+@* Pin the dropdown below the trigger so it can never flip off the top of a cramped viewport
+   (its search input stays visible and the list scrolls internally). *@
+<BbCombobox TValue="string" Options="frameworks" @bind-Value="selected"
+            FlipBehavior="FloatingFlipBehavior.BottomOnly"
+            Placeholder="Select framework..." />
+
+@* Always open above the trigger. *@
+<BbCombobox TValue="string" Options="frameworks" @bind-Value="selected"
+            FlipBehavior="FloatingFlipBehavior.TopOnly" />
+
+@* FlipBehavior is also on BbSelect, BbMultiSelect, BbDropdownMenu, and the date/time/color pickers.
+   For compositional Popover / DropdownMenu / Tooltip content, use the Flip bool with Side instead: *@
+<BbPopover>
+    <BbPopoverTrigger>...</BbPopoverTrigger>
+    <BbPopoverContent Flip="false">            @* bottom-only (Side defaults to Bottom) *@
+        ...
+    </BbPopoverContent>
+</BbPopover>

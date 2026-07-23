@@ -1,0 +1,17 @@
+{
+  "name": "blazorblueprint-e2e",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Playwright e2e harness for the JS-0-RTT floating engine (PLAN-JS-0-RTT.md P7): proves open/close/hover/select/filter/Escape are instant (0 blocking server round trips) under simulated interop latency, and that the shared engine never blinks.",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "test:ui": "playwright test --ui",
+    "report": "playwright show-report",
+    "install-browser": "playwright install chromium"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.48.0"
+  }
+}

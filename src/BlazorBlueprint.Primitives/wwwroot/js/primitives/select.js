@@ -17,14 +17,17 @@ function getOptionsInDomOrder(container) {
 }
 
 /**
- * Gets enabled (not disabled) options in DOM order.
+ * Gets enabled (not disabled) options in DOM order. Hidden options (the `hidden` attribute a
+ * filtered-out Command item carries) are excluded so keyboard navigation skips them — Select
+ * options are never hidden, so this is a no-op there and shared by the Command navigator (P3).
  * @param {HTMLElement} container - The select content container element
- * @returns {HTMLElement[]} Array of enabled option elements in DOM order
+ * @returns {HTMLElement[]} Array of enabled, visible option elements in DOM order
  */
-function getEnabledOptions(container) {
+export function getEnabledOptions(container) {
     return getOptionsInDomOrder(container).filter(item =>
         item.getAttribute('data-disabled') !== 'true' &&
-        item.getAttribute('aria-disabled') !== 'true'
+        item.getAttribute('aria-disabled') !== 'true' &&
+        !item.hasAttribute('hidden')
     );
 }
 
@@ -96,8 +99,11 @@ function scrollIntoContainerView(element, container, center = false) {
  * @param {HTMLElement} container - The select content container
  * @param {number} index - Index of the option to focus
  * @param {boolean} center - Whether to center the item in the container (for initial selection)
+ * @param {boolean} scroll - Whether to scroll the focused item into view. True for keyboard/open
+ *   navigation (keep the highlight visible); pass false for mouse hover, where the pointer is
+ *   already on the item and auto-scrolling the list under it is jarring.
  */
-function setFocusedOption(container, index, center = false) {
+export function setFocusedOption(container, index, center = false, scroll = true) {
     const items = getEnabledOptions(container);
 
     // Remove focus from all items
@@ -107,7 +113,9 @@ function setFocusedOption(container, index, center = false) {
     if (index >= 0 && index < items.length) {
         items[index].setAttribute('data-focused', 'true');
         // Use container-aware scrolling to avoid scrolling the page
-        scrollIntoContainerView(items[index], container, center);
+        if (scroll) {
+            scrollIntoContainerView(items[index], container, center);
+        }
     }
 }
 
