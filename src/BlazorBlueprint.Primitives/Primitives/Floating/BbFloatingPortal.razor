@@ -153,13 +153,6 @@
     [Parameter]
     public EventCallback OnReady { get; set; }
 
-    /// <summary>
-    /// Ignored since the portal freeze — JS writes <c>data-side</c> on the content element directly.
-    /// Retained for API compatibility.
-    /// </summary>
-    [Parameter]
-    public EventCallback<string> OnPlacementChanged { get; set; }
-
     private const string ManagerModulePath = "./_content/BlazorBlueprint.Primitives/js/primitives/floating-manager.js";
 
     private static readonly Action<ILogger, string, string, Exception?> LogBridgeFailed =

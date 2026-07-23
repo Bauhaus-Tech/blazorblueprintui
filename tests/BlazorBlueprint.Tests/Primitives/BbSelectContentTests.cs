@@ -30,7 +30,6 @@ public class BbSelectContentTests : TestContext
         _manager.Mode = JSRuntimeMode.Loose;
         Services.AddScoped<IPortalService, PortalService>();
         Services.AddScoped<IFloatingNotificationService>(_ => _notifications);
-        Services.AddScoped<DropdownManagerService>();
         Services.AddLogging();
     }
 

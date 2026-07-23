@@ -32,9 +32,101 @@ public static class ApiSurfaceGenerator
         WriteComponents(sb, exportedTypes);
         WriteEnums(sb, exportedTypes);
         WriteServiceInterfaces(sb, exportedTypes);
+        WritePublicTypes(sb, exportedTypes);
 
         return sb.ToString().TrimEnd();
     }
+
+    // Record-synthesized / object members that are not meaningful public API surface — excluded so
+    // the snapshot tracks author-declared members only (closes the P5 MINOR-2 gap: public non-component
+    // contract types like FloatingConfig / TriggerContext / the contexts were previously ungated).
+    private static readonly HashSet<string> IgnoredMemberNames = new(StringComparer.Ordinal)
+    {
+        "ToString", "GetHashCode", "Equals", "GetType", "Deconstruct", "PrintMembers",
+        "get_EqualityContract"
+    };
+
+    private static void WritePublicTypes(StringBuilder sb, List<Type> types)
+    {
+        var publicTypes = types
+            .Where(t => (t.IsClass || (t.IsValueType && !t.IsEnum))
+                && !typeof(ComponentBase).IsAssignableFrom(t)
+                && !typeof(Delegate).IsAssignableFrom(t)
+                && !typeof(Attribute).IsAssignableFrom(t)
+                && !t.IsInterface
+                && !t.Name.StartsWith('_')
+                && !t.Name.Contains('<', StringComparison.Ordinal))
+            .OrderBy(t => t.FullName, StringComparer.Ordinal)
+            .ToList();
+
+        if (publicTypes.Count == 0)
+        {
+            return;
+        }
+
+        sb.AppendLine("## Types");
+        sb.AppendLine();
+
+        foreach (var type in publicTypes)
+        {
+            var kind = type.IsValueType ? "struct" : (IsRecord(type) ? "record" : "class");
+            var abstractMark = type.IsAbstract && !type.IsSealed && type.IsClass ? "abstract " : "";
+            sb.AppendLine(CultureInfo.InvariantCulture, $"### {abstractMark}{kind} {type.Name} ({type.Namespace})");
+
+            var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static)
+                .Where(p => !IgnoredMemberNames.Contains(p.Name) && p.GetIndexParameters().Length == 0)
+                .OrderBy(p => p.Name, StringComparer.Ordinal)
+                .ToList();
+
+            foreach (var prop in properties)
+            {
+                var accessors = new List<string>();
+                if (prop.GetMethod != null && prop.GetMethod.IsPublic)
+                {
+                    accessors.Add("get");
+                }
+
+                if (prop.SetMethod != null && prop.SetMethod.IsPublic)
+                {
+                    accessors.Add(IsInitOnly(prop.SetMethod) ? "init" : "set");
+                }
+
+                var accessorStr = accessors.Count > 0 ? $" {{ {string.Join("; ", accessors)}; }}" : "";
+                var staticMark = (prop.GetMethod ?? prop.SetMethod)!.IsStatic ? "static " : "";
+                sb.AppendLine(CultureInfo.InvariantCulture, $"  - {staticMark}{prop.Name} : {FormatTypeName(prop.PropertyType)}{accessorStr}");
+            }
+
+            var methods = type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
+                .Where(m => !m.IsSpecialName && !IgnoredMemberNames.Contains(m.Name)
+                    && !m.Name.Contains('<', StringComparison.Ordinal) // compiler-synthesized, e.g. record <Clone>$
+                    && m.DeclaringType != typeof(object))
+                .OrderBy(m => m.Name, StringComparer.Ordinal)
+                .ThenBy(m => m.GetParameters().Length)
+                // Full parameter-type signature as final tiebreaker so same-name/same-arity overloads
+                // (e.g. the ToValue(enum) family) have a TOTAL order — reflection's method order is not
+                // CLR-guaranteed, so without this a source reorder or runtime change could churn the snapshot.
+                .ThenBy(m => string.Join(",", m.GetParameters().Select(p => p.ParameterType.FullName)), StringComparer.Ordinal)
+                .ToList();
+
+            foreach (var method in methods)
+            {
+                var paramList = string.Join(", ", method.GetParameters()
+                    .Select(p => $"{FormatTypeName(p.ParameterType)} {p.Name}"));
+                var staticMark = method.IsStatic ? "static " : "";
+                sb.AppendLine(CultureInfo.InvariantCulture, $"  - {staticMark}{method.Name}({paramList}) : {FormatTypeName(method.ReturnType)}");
+            }
+
+            sb.AppendLine();
+        }
+    }
+
+    private static bool IsRecord(Type type) =>
+        type.GetMethod("<Clone>$", BindingFlags.Public | BindingFlags.Instance) != null
+        || type.GetProperty("EqualityContract", BindingFlags.NonPublic | BindingFlags.Instance) != null;
+
+    private static bool IsInitOnly(MethodInfo setMethod) =>
+        setMethod.ReturnParameter.GetRequiredCustomModifiers()
+            .Any(t => t.FullName == "System.Runtime.CompilerServices.IsExternalInit");
 
     private static void WriteComponents(StringBuilder sb, List<Type> types)
     {

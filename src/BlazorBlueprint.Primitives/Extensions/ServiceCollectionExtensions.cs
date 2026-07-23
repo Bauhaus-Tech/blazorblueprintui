@@ -31,9 +31,6 @@ public static class ServiceCollectionExtensions
         // Register FloatingNotificationService as scoped (per-circuit dispatcher + DotNetObjectReference)
         services.AddScoped<IFloatingNotificationService, FloatingNotificationService>();
 
-        // Register DropdownManagerService as scoped (ensures only one dropdown open at a time per user session)
-        services.AddScoped<DropdownManagerService>();
-
         // Register KeyboardShortcutService as scoped (per user session for global keyboard shortcuts)
         services.AddScoped<IKeyboardShortcutService, KeyboardShortcutService>();
 

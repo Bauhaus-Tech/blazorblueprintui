@@ -346,7 +346,6 @@
   - IsOpenChanged : EventCallback<Boolean>
   - MatchAnchorWidth : Boolean
   - Offset : Int32
-  - OnPlacementChanged : EventCallback<String>
   - OnReady : EventCallback
   - OnValueNotified : EventCallback<String>
   - PortalId : String
@@ -1149,11 +1148,6 @@
   - DisplayText : String { get; }
   - IsOpen : Boolean { get; }
 
-### IDropdownManagerService (BlazorBlueprint.Primitives.Services)
-  - IsOpen(String dropdownId) : Boolean
-  - RegisterOpen(String dropdownId, Action closeCallback) : Void
-  - Unregister(String dropdownId) : Void
-
 ### IFloatingNotificationService (BlazorBlueprint.Primitives.Services)
   - InitializeAsync() : Task
   - Register(String portalId, Action<String, String> handler) : Void
@@ -1205,3 +1199,1111 @@
   - Width : String { get; }
   - Compare(TData x, TData y) : Int32
   - GetValue(TData item) : Object
+
+## Types
+
+### class AccordionContext (BlazorBlueprint.Primitives.Accordion)
+  - Collapsible : Boolean { get; }
+  - Id : String { get; }
+  - State : AccordionState { get; set; }
+  - Type : AccordionType { get; }
+  - GetContentId(String value) : String
+  - GetHeaderId(String value) : String
+  - GetTriggerId(String value) : String
+  - IsItemOpen(String value) : Boolean
+  - SetOpenItems(HashSet<String> values) : Void
+  - ToggleItem(String value) : Void
+
+### class AccordionState (BlazorBlueprint.Primitives.Accordion)
+  - Collapsible : Boolean { get; set; }
+  - OpenValues : HashSet<String> { get; set; }
+  - Type : AccordionType { get; set; }
+
+### class CollapsibleContext (BlazorBlueprint.Primitives.Collapsible)
+  - Disabled : Boolean { get; set; }
+  - Open : Boolean { get; set; }
+  - Toggle : Func<Task> { get; set; }
+
+### abstract class PrimitiveContextWithEvents`1 (BlazorBlueprint.Primitives.Contexts)
+  - Id : String { get; }
+  - State : TState { get; set; }
+
+### abstract class PrimitiveContext`1 (BlazorBlueprint.Primitives.Contexts)
+  - Id : String { get; }
+  - State : TState { get; set; }
+  - GetScopedId(String suffix) : String
+
+### class DashboardGridContext (BlazorBlueprint.Primitives.DashboardGrid)
+  - AllowDrag : Boolean { get; set; }
+  - AllowResize : Boolean { get; set; }
+  - Columns : Int32 { get; set; }
+  - Compact : Boolean { get; set; }
+  - Editable : Boolean { get; set; }
+  - Gap : Int32 { get; set; }
+  - Id : String { get; }
+  - RowHeight : Int32 { get; set; }
+  - State : DashboardGridState { get; set; }
+  - GetWidgetPosition(String widgetId) : WidgetPosition
+  - Notify() : Void
+  - RegisterWidget(String widgetId, Int32 column, Int32 row, Int32 columnSpan, Int32 rowSpan) : Void
+  - SetActiveBreakpoint(DashboardBreakpoint breakpoint) : Void
+  - UnregisterWidget(String widgetId) : Void
+  - UpdateWidgetPosition(String widgetId, Int32 column, Int32 row, Int32 columnSpan, Int32 rowSpan) : Void
+  - UpdateWidgetPositionSilent(String widgetId, Int32 column, Int32 row, Int32 columnSpan, Int32 rowSpan) : Void
+
+### class DashboardGridLayout (BlazorBlueprint.Primitives.DashboardGrid)
+  - Positions : List<WidgetPosition> { get; set; }
+  - Clone() : DashboardGridLayout
+  - GetPosition(String widgetId) : WidgetPosition
+  - RemoveWidget(String widgetId) : Void
+  - SetPosition(String widgetId, Int32 column, Int32 row, Int32 columnSpan, Int32 rowSpan) : Void
+
+### class DashboardGridState (BlazorBlueprint.Primitives.DashboardGrid)
+  - ActiveBreakpoint : DashboardBreakpoint { get; set; }
+  - Large : DashboardGridLayout { get; set; }
+  - Medium : DashboardGridLayout { get; set; }
+  - Small : DashboardGridLayout { get; set; }
+  - Version : Int32 { get; }
+  - GetActiveLayout() : DashboardGridLayout
+  - RegisterWidget(String widgetId, Int32 column, Int32 row, Int32 columnSpan, Int32 rowSpan) : Void
+  - Reset() : Void
+  - Restore(DashboardGridStateSnapshot snapshot) : Void
+  - Save() : DashboardGridStateSnapshot
+  - UnregisterWidget(String widgetId) : Void
+  - UpdateWidgetPosition(String widgetId, Int32 column, Int32 row, Int32 columnSpan, Int32 rowSpan) : Void
+
+### class DashboardGridStateSnapshot (BlazorBlueprint.Primitives.DashboardGrid)
+  - LargeLayout : List<WidgetPositionSnapshot> { get; set; }
+  - MediumLayout : List<WidgetPositionSnapshot> { get; set; }
+  - SmallLayout : List<WidgetPositionSnapshot> { get; set; }
+
+### class WidgetDragEventArgs (BlazorBlueprint.Primitives.DashboardGrid)
+  - NewPosition : WidgetPosition { get; set; }
+  - OldPosition : WidgetPosition { get; set; }
+  - WidgetId : String { get; set; }
+
+### record WidgetPosition (BlazorBlueprint.Primitives.DashboardGrid)
+  - Column : Int32 { get; set; }
+  - ColumnSpan : Int32 { get; set; }
+  - Row : Int32 { get; set; }
+  - RowSpan : Int32 { get; set; }
+  - WidgetId : String { get; set; }
+
+### class WidgetPositionSnapshot (BlazorBlueprint.Primitives.DashboardGrid)
+  - Column : Int32 { get; set; }
+  - ColumnSpan : Int32 { get; set; }
+  - Row : Int32 { get; set; }
+  - RowSpan : Int32 { get; set; }
+  - WidgetId : String { get; set; }
+
+### class WidgetResizeEventArgs (BlazorBlueprint.Primitives.DashboardGrid)
+  - NewPosition : WidgetPosition { get; set; }
+  - OldPosition : WidgetPosition { get; set; }
+  - WidgetId : String { get; set; }
+
+### class AggregateResult (BlazorBlueprint.Primitives.DataGrid)
+  - ColumnId : String { get; init; }
+  - Format : String { get; init; }
+  - Function : AggregateFunction { get; init; }
+  - Value : Object { get; init; }
+
+### class ColumnFilterSnapshot (BlazorBlueprint.Primitives.DataGrid)
+  - ColumnId : String { get; set; }
+  - Operator : FilterOperator { get; set; }
+  - Value : Object { get; set; }
+  - ValueEnd : Object { get; set; }
+
+### class ColumnStateEntry (BlazorBlueprint.Primitives.DataGrid)
+  - ColumnId : String { get; set; }
+  - Order : Int32 { get; set; }
+  - Visible : Boolean { get; set; }
+  - Width : String { get; set; }
+
+### class ColumnStateSnapshot (BlazorBlueprint.Primitives.DataGrid)
+  - ColumnId : String { get; set; }
+  - Order : Int32 { get; set; }
+  - Visible : Boolean { get; set; }
+  - Width : String { get; set; }
+
+### class DataGridCellContext`1 (BlazorBlueprint.Primitives.DataGrid)
+  - Column : IDataGridColumn<TData> { get; init; }
+  - ColumnIndex : Int32 { get; init; }
+  - Item : TData { get; init; }
+  - RowIndex : Int32 { get; init; }
+  - Value : Object { get; init; }
+
+### class DataGridColumnState (BlazorBlueprint.Primitives.DataGrid)
+  - Entries : IReadOnlyList<ColumnStateEntry> { get; }
+  - GetVisibleColumnIds() : IReadOnlyList<String>
+  - GetWidth(String columnId) : String
+  - Initialize(IEnumerable<ValueTuple<String, Boolean>> columns) : Void
+  - IsVisible(String columnId) : Boolean
+  - ReorderColumn(String columnId, Int32 newIndex) : Void
+  - Reset() : Void
+  - SetVisibility(String columnId, Boolean visible) : Void
+  - SetWidth(String columnId, String width) : Void
+
+### class DataGridContext`1 (BlazorBlueprint.Primitives.DataGrid)
+  - Columns : IReadOnlyList<IDataGridColumn<TData>> { get; set; }
+  - EnableKeyboardNavigation : Boolean { get; set; }
+  - GridId : String { get; }
+  - Id : String { get; }
+  - IsLoading : Boolean { get; set; }
+  - OnColumnReorder : Action<String, Int32> { get; set; }
+  - OnColumnResize : Action<String, String> { get; set; }
+  - OnColumnVisibilityChange : Action<String, Boolean> { get; set; }
+  - OnPageChange : Action<Int32> { get; set; }
+  - OnPageSizeChange : Action<Int32> { get; set; }
+  - OnRowClick : Action<TData> { get; set; }
+  - OnRowContextMenu : Action<TData, Double, Double> { get; set; }
+  - OnRowSelect : Action<TData> { get; set; }
+  - OnSelectionChange : Action<IReadOnlyCollection<TData>> { get; set; }
+  - OnSortChange : Action<IReadOnlyList<SortDefinition>> { get; set; }
+  - OnToggleExpand : Action<TData> { get; set; }
+  - ProcessedData : IEnumerable<TData> { get; set; }
+  - SelectionMode : SelectionMode { get; set; }
+  - State : DataGridState<TData> { get; set; }
+  - AreAllSelected() : Boolean
+  - AreSomeSelected() : Boolean
+  - ChangePageSize(Int32 pageSize) : Void
+  - ClearSelection() : Void
+  - GetCellId(Int32 rowIndex, String columnId) : String
+  - GetHeaderCellId(String columnId) : String
+  - GetRowId(Int32 rowIndex) : String
+  - GoToPage(Int32 page) : Void
+  - IsSelected(TData item) : Boolean
+  - NextPage() : Void
+  - PreviousPage() : Void
+  - ReorderColumn(String columnId, Int32 newIndex) : Void
+  - SelectAllOnPage() : Void
+  - SelectRow(TData item) : Void
+  - SetColumnVisibility(String columnId, Boolean visible) : Void
+  - SetColumnWidth(String columnId, String width) : Void
+  - SetSort(String columnId, SortDirection direction) : Void
+  - ToggleRowSelection(TData item) : Void
+  - ToggleSort(String columnId, Boolean multiSort) : Void
+
+### class DataGridDataExtensions (BlazorBlueprint.Primitives.DataGrid)
+  - static ApplyMultiSort(IQueryable<TData> query, IReadOnlyList<SortDefinition> sortDefinitions, IReadOnlyList<IDataGridColumn<TData>> columns) : IQueryable<TData>
+  - static ApplyMultiSort(IEnumerable<TData> data, IReadOnlyList<SortDefinition> sortDefinitions, IReadOnlyList<IDataGridColumn<TData>> columns) : IEnumerable<TData>
+
+### class DataGridFilterState (BlazorBlueprint.Primitives.DataGrid)
+  - ActiveFilterCount : Int32 { get; }
+  - Filters : IReadOnlyDictionary<String, FilterCondition> { get; }
+  - HasFilters : Boolean { get; }
+  - ClearAll() : Void
+  - ClearFilter(String columnId) : Void
+  - GetFilter(String columnId) : FilterCondition
+  - HasFilter(String columnId) : Boolean
+  - SetFilter(String columnId, FilterCondition condition) : Void
+
+### class DataGridGroupResult`1 (BlazorBlueprint.Primitives.DataGrid)
+  - Aggregates : Dictionary<String, AggregateResult> { get; init; }
+  - ItemCount : Int32 { get; init; }
+  - Items : ICollection<TData> { get; init; }
+  - Key : Object { get; init; }
+
+### class DataGridGroupRow`1 (BlazorBlueprint.Primitives.DataGrid)
+  - Aggregates : Dictionary<String, AggregateResult> { get; init; }
+  - ColumnId : String { get; init; }
+  - ColumnTitle : String { get; init; }
+  - ItemCount : Int32 { get; init; }
+  - Items : IReadOnlyList<TData> { get; init; }
+  - Key : Object { get; init; }
+
+### class DataGridGroupState (BlazorBlueprint.Primitives.DataGrid)
+  - ActiveGroup : GroupDefinition { get; }
+  - CollapsedKeys : IReadOnlyCollection<Object> { get; }
+  - HasGroups : Boolean { get; }
+  - Version : Int32 { get; }
+  - Clear() : Void
+  - ClearGroup() : Void
+  - CollapseAll(IEnumerable<Object> keys) : Void
+  - ExpandAll() : Void
+  - IsCollapsed(Object key) : Boolean
+  - SetGroup(GroupDefinition group) : Void
+  - Toggle(Object key) : Void
+
+### class DataGridGroupedResult`1 (BlazorBlueprint.Primitives.DataGrid)
+  - Groups : ICollection<DataGridGroupResult<TData>> { get; init; }
+  - TotalItemCount : Int32 { get; init; }
+
+### class DataGridHeaderContext`1 (BlazorBlueprint.Primitives.DataGrid)
+  - Column : IDataGridColumn<TData> { get; init; }
+  - State : DataGridState<TData> { get; init; }
+
+### class DataGridRenderItem`1 (BlazorBlueprint.Primitives.DataGrid)
+  - ChildPageIndex : Int32 { get; }
+  - Depth : Int32 { get; }
+  - GroupRow : DataGridGroupRow<TData> { get; }
+  - HasChildren : Boolean { get; }
+  - IsChildPagerRow : Boolean { get; }
+  - IsDataRow : Boolean { get; }
+  - IsExpanded : Boolean { get; }
+  - IsGroupHeader : Boolean { get; }
+  - Item : TData { get; }
+  - MatchesFilter : Boolean { get; }
+  - ParentValue : String { get; }
+  - TotalChildren : Int32 { get; }
+  - static ForChildPager(Int32 depth, String parentValue, Int32 childPageIndex, Int32 totalChildren) : DataGridRenderItem<TData>
+  - static ForData(TData item) : DataGridRenderItem<TData>
+  - static ForGroup(DataGridGroupRow<TData> group) : DataGridRenderItem<TData>
+  - static ForHierarchyData(TData item, Int32 depth, Boolean hasChildren, Boolean isExpanded, Boolean matchesFilter) : DataGridRenderItem<TData>
+
+### class DataGridRequest (BlazorBlueprint.Primitives.DataGrid)
+  - AggregateColumns : IReadOnlyList<String> { get; init; }
+  - CancellationToken : CancellationToken { get; init; }
+  - Count : Int32? { get; init; }
+  - Filters : IReadOnlyDictionary<String, FilterCondition> { get; init; }
+  - GroupDefinition : GroupDefinition { get; init; }
+  - SearchText : String { get; init; }
+  - SortDefinitions : IReadOnlyList<SortDefinition> { get; init; }
+  - StartIndex : Int32 { get; init; }
+
+### class DataGridResult`1 (BlazorBlueprint.Primitives.DataGrid)
+  - Items : ICollection<TData> { get; init; }
+  - TotalItemCount : Int32 { get; init; }
+
+### class DataGridSortState (BlazorBlueprint.Primitives.DataGrid)
+  - Definitions : IReadOnlyList<SortDefinition> { get; }
+  - HasSorting : Boolean { get; }
+  - ClearSort() : Void
+  - GetDirection(String columnId) : SortDirection
+  - GetPriority(String columnId) : Int32
+  - IsSorted(String columnId) : Boolean
+  - SetSort(String columnId, SortDirection direction) : Void
+  - ToggleSort(String columnId, Boolean multiSort) : Void
+
+### class DataGridStateSnapshot (BlazorBlueprint.Primitives.DataGrid)
+  - ColumnFilters : List<ColumnFilterSnapshot> { get; set; }
+  - ColumnStates : List<ColumnStateSnapshot> { get; set; }
+  - GroupDefinition : GroupDefinitionSnapshot { get; set; }
+  - PageSize : Int32 { get; set; }
+  - SortDefinitions : List<SortDefinitionSnapshot> { get; set; }
+
+### class DataGridState`1 (BlazorBlueprint.Primitives.DataGrid)
+  - Columns : DataGridColumnState { get; }
+  - Expanded : ExpandedRowState<TData> { get; }
+  - Filtering : DataGridFilterState { get; }
+  - Grouping : DataGridGroupState { get; }
+  - HasExpanded : Boolean { get; }
+  - HasFiltering : Boolean { get; }
+  - HasGrouping : Boolean { get; }
+  - HasPagination : Boolean { get; }
+  - HasSelection : Boolean { get; }
+  - HasSorting : Boolean { get; }
+  - Pagination : PaginationState { get; }
+  - Selection : SelectionState<TData> { get; }
+  - Sorting : DataGridSortState { get; }
+  - TotalSelected : Int32 { get; }
+  - Version : Int32 { get; }
+  - Reset() : Void
+  - ResetPagination() : Void
+  - Restore(DataGridStateSnapshot snapshot) : Void
+  - Save() : DataGridStateSnapshot
+  - SetItemKey(Func<TData, Object> itemKey) : Void
+
+### class ExpandedRowState`1 (BlazorBlueprint.Primitives.DataGrid)
+  - ExpandedCount : Int32 { get; }
+  - ExpandedItems : IReadOnlyCollection<TData> { get; }
+  - HasExpanded : Boolean { get; }
+  - Clear() : Void
+  - Collapse(TData item) : Void
+  - CollapseAll(IEnumerable<TData> items) : Void
+  - Expand(TData item) : Void
+  - ExpandAll(IEnumerable<TData> items) : Void
+  - IsExpanded(TData item) : Boolean
+  - SetComparer(IEqualityComparer<TData> comparer) : Void
+  - Toggle(TData item) : Void
+
+### class GroupDefinition (BlazorBlueprint.Primitives.DataGrid)
+  - ColumnId : String { get; init; }
+  - GroupSortDirection : SortDirection { get; init; }
+
+### class GroupDefinitionSnapshot (BlazorBlueprint.Primitives.DataGrid)
+  - ColumnId : String { get; set; }
+  - GroupSortDirection : SortDirection { get; set; }
+
+### class SortDefinition (BlazorBlueprint.Primitives.DataGrid)
+  - ColumnId : String { get; set; }
+  - Direction : SortDirection { get; set; }
+
+### class SortDefinitionSnapshot (BlazorBlueprint.Primitives.DataGrid)
+  - ColumnId : String { get; set; }
+  - Direction : SortDirection { get; set; }
+
+### class DataViewRequest (BlazorBlueprint.Primitives.DataView)
+  - CancellationToken : CancellationToken { get; init; }
+  - Count : Int32? { get; init; }
+  - SearchText : String { get; init; }
+  - SortDirection : SortDirection { get; init; }
+  - SortField : String { get; init; }
+  - StartIndex : Int32 { get; init; }
+
+### class DataViewResult`1 (BlazorBlueprint.Primitives.DataView)
+  - Items : ICollection<TItem> { get; init; }
+  - TotalItemCount : Int32 { get; init; }
+
+### class DialogContext (BlazorBlueprint.Primitives.Dialog)
+  - ContentId : String { get; }
+  - DescriptionId : String { get; }
+  - Id : String { get; }
+  - IsOpen : Boolean { get; }
+  - State : DialogState { get; set; }
+  - TitleId : String { get; }
+  - TriggerId : String { get; }
+  - Close() : Void
+  - Open(Object triggerElement) : Void
+  - Toggle(Object triggerElement) : Void
+
+### class DialogState (BlazorBlueprint.Primitives.Dialog)
+  - IsOpen : Boolean { get; set; }
+  - TriggerElement : Object { get; set; }
+
+### class DropdownMenuContext (BlazorBlueprint.Primitives.DropdownMenu)
+  - ContentId : String { get; }
+  - FocusedIndex : Int32 { get; }
+  - Id : String { get; }
+  - IsOpen : Boolean { get; }
+  - ItemClass : String { get; set; }
+  - PortalId : String { get; }
+  - State : DropdownMenuState { get; set; }
+  - TriggerId : String { get; }
+  - Close(Boolean restoreFocus) : Void
+  - Open(ElementReference? triggerElement) : Void
+  - SetFocusedIndex(Int32 index) : Void
+  - SetTriggerElement(ElementReference triggerElement) : Void
+  - Toggle(ElementReference? triggerElement) : Void
+
+### class DropdownMenuState (BlazorBlueprint.Primitives.DropdownMenu)
+  - FocusedIndex : Int32 { get; set; }
+  - IsOpen : Boolean { get; set; }
+  - RestoreFocusOnClose : Boolean { get; set; }
+  - TriggerElement : ElementReference? { get; set; }
+
+### class ServiceCollectionExtensions (BlazorBlueprint.Primitives.Extensions)
+  - static AddBlazorBlueprintPrimitives(IServiceCollection services) : IServiceCollection
+
+### class FilterCondition (BlazorBlueprint.Primitives.Filtering)
+  - Field : String { get; set; }
+  - Id : String { get; set; }
+  - Operator : FilterOperator { get; set; }
+  - Value : Object { get; set; }
+  - ValueEnd : Object { get; set; }
+  - Clone() : FilterCondition
+
+### class FilterDefinition (BlazorBlueprint.Primitives.Filtering)
+  - Conditions : List<FilterCondition> { get; set; }
+  - Groups : List<FilterDefinition> { get; set; }
+  - IsEmpty : Boolean { get; }
+  - Operator : LogicalOperator { get; set; }
+  - TotalConditionCount : Int32 { get; }
+  - Version : Int32 { get; set; }
+  - Clone() : FilterDefinition
+
+### class FilterDefinitionExtensions (BlazorBlueprint.Primitives.Filtering)
+  - static FromJson(String json) : FilterDefinition
+  - static ToExpression(FilterDefinition filter, IEnumerable<FilterField> fields) : Expression<Func<T, Boolean>>
+  - static ToFunc(FilterDefinition filter, IEnumerable<FilterField> fields) : Func<T, Boolean>
+  - static ToJson(FilterDefinition filter) : String
+
+### class FilterField (BlazorBlueprint.Primitives.Filtering)
+  - Label : String { get; init; }
+  - Name : String { get; init; }
+  - Options : IEnumerable<SelectOption<String>> { get; init; }
+  - Placeholder : String { get; init; }
+  - Type : FilterFieldType { get; init; }
+
+### class FilterOperatorHelper (BlazorBlueprint.Primitives.Filtering)
+  - static GetOperatorLabel(FilterOperator op, FilterFieldType? fieldType, Func<String, String> localize) : String
+  - static GetOperatorOptions(FilterFieldType type, Func<String, String> localize) : IEnumerable<SelectOption<FilterOperator>>
+  - static GetOperatorsForType(FilterFieldType type) : FilterOperator[]
+  - static IsDatePresetOperator(FilterOperator op) : Boolean
+  - static IsRangeOperator(FilterOperator op) : Boolean
+  - static IsValuelessOperator(FilterOperator op) : Boolean
+
+### class FilterValueJsonConverter (BlazorBlueprint.Primitives.Filtering)
+  - HandleNull : Boolean { get; }
+  - Type : Type { get; }
+  - Read(Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) : Object
+  - Write(Utf8JsonWriter writer, Object value, JsonSerializerOptions options) : Void
+
+### record FloatingConfig (BlazorBlueprint.Primitives.Floating)
+  - ClickOutside : Boolean { get; init; }
+  - CloseOnSelect : Boolean { get; init; }
+  - Escape : Boolean { get; init; }
+  - Filter : String { get; init; }
+  - FocusSelector : String { get; init; }
+  - HideDelay : Int32 { get; init; }
+  - Kind : String { get; init; }
+  - MenuKeyboard : Boolean { get; init; }
+  - MenuLoop : Boolean { get; init; }
+  - RestoreFocusOnSelect : Boolean { get; init; }
+  - SelectKeyboard : Boolean { get; init; }
+  - ShowDelay : Int32 { get; init; }
+  - SingleOpenGroup : String { get; init; }
+  - Trigger : String { get; init; }
+
+### class HoverCardContext (BlazorBlueprint.Primitives.HoverCard)
+  - CloseDelay : Int32 { get; }
+  - ContentId : String { get; }
+  - Id : String { get; }
+  - IsOpen : Boolean { get; }
+  - OpenDelay : Int32 { get; }
+  - State : HoverCardState { get; set; }
+  - TriggerId : String { get; }
+  - Close() : Void
+  - Open(ElementReference? triggerElement) : Void
+  - SetOpen(Boolean isOpen) : Void
+  - SetTriggerElement(ElementReference triggerElement) : Void
+
+### class HoverCardState (BlazorBlueprint.Primitives.HoverCard)
+  - CloseDelay : Int32 { get; set; }
+  - IsOpen : Boolean { get; set; }
+  - OpenDelay : Int32 { get; set; }
+  - TriggerElement : ElementReference? { get; set; }
+
+### class MenubarContext (BlazorBlueprint.Primitives.Menubar)
+  - ActiveMenu : String { get; }
+  - NavigateToNextMenu() : Void
+  - NavigateToPreviousMenu() : Void
+  - RegisterMenu(MenubarMenuContext menu) : Void
+  - SetActiveMenu(String menuId) : Void
+  - UnregisterMenu(MenubarMenuContext menu) : Void
+
+### class MenubarMenuContext (BlazorBlueprint.Primitives.Menubar)
+  - IsOpen : Boolean { get; }
+  - MenuId : String { get; }
+  - Close() : Void
+  - Open() : Void
+  - Toggle() : Void
+
+### class NavigationMenuContext (BlazorBlueprint.Primitives.NavigationMenu)
+  - ActiveItem : String { get; }
+  - EnableKeyboardNavigation : Boolean { get; }
+  - TriggerCount : Int32 { get; }
+  - CancelCloseTimer() : Void
+  - Dispose() : Void
+  - GetTriggerAt(Int32 index) : ElementReference?
+  - RegisterTrigger(ElementReference triggerRef) : Int32
+  - SetActiveItem(String value) : Void
+  - StartCloseTimer() : Void
+  - UpdateTriggerRef(Int32 index, ElementReference triggerRef) : Void
+
+### class NavigationMenuItemContext (BlazorBlueprint.Primitives.NavigationMenu)
+  - IsOpen : Boolean { get; }
+  - Value : String { get; }
+  - CancelCloseTimer() : Void
+  - Close() : Void
+  - Open() : Void
+  - StartCloseTimer() : Void
+  - Toggle() : Void
+
+### class PaginationState (BlazorBlueprint.Primitives)
+  - CanGoNext : Boolean { get; }
+  - CanGoPrevious : Boolean { get; }
+  - CurrentPage : Int32 { get; set; }
+  - EndIndex : Int32 { get; }
+  - FirstItemIndex : Int32 { get; }
+  - LastItemIndex : Int32 { get; }
+  - PageSize : Int32 { get; set; }
+  - StartIndex : Int32 { get; }
+  - TotalItems : Int32 { get; set; }
+  - TotalPages : Int32 { get; }
+  - FirstPage() : Void
+  - GoToPage(Int32 page) : Void
+  - LastPage() : Void
+  - NextPage() : Void
+  - PreviousPage() : Void
+  - Reset() : Void
+
+### class PopoverContext (BlazorBlueprint.Primitives.Popover)
+  - ContentId : String { get; }
+  - Id : String { get; }
+  - IsOpen : Boolean { get; }
+  - PortalId : String { get; }
+  - State : PopoverState { get; set; }
+  - TriggerId : String { get; }
+  - Close(Boolean restoreFocus) : Void
+  - NotifyContentReady() : Void
+  - Open(ElementReference? triggerElement) : Void
+  - SetTriggerElement(ElementReference triggerElement) : Void
+  - Toggle(ElementReference? triggerElement) : Void
+
+### class PopoverState (BlazorBlueprint.Primitives.Popover)
+  - IsOpen : Boolean { get; set; }
+  - RestoreFocusOnClose : Boolean { get; set; }
+  - TriggerElement : ElementReference? { get; set; }
+
+### class RadioGroupContext`1 (BlazorBlueprint.Primitives.RadioGroup)
+  - Disabled : Boolean { get; set; }
+  - ItemClass : String { get; set; }
+  - Items : List<BbRadioGroupItem<TValue>> { get; set; }
+  - SelectValue : Func<TValue, Task> { get; set; }
+  - Value : TValue { get; set; }
+
+### class ScrollAreaContext (BlazorBlueprint.Primitives.ScrollArea)
+  - Orientation : ScrollAreaOrientation { get; init; }
+  - ScrollbarHorizontalId : String { get; }
+  - ScrollbarVerticalId : String { get; }
+  - ViewportId : String { get; }
+
+### class SelectContext`1 (BlazorBlueprint.Primitives.Select)
+  - ContentId : String { get; }
+  - Disabled : Boolean { get; }
+  - DisplayText : String { get; }
+  - FocusedIndex : Int32 { get; }
+  - Id : String { get; }
+  - IsOpen : Boolean { get; }
+  - ItemClass : String { get; set; }
+  - OnValueChange : Action<TValue> { get; set; }
+  - Required : Boolean { get; }
+  - State : SelectState<TValue> { get; set; }
+  - TriggerId : String { get; }
+  - Value : TValue { get; }
+  - ValueId : String { get; }
+  - Close(Boolean restoreFocus) : Void
+  - FocusFirst() : Void
+  - FocusLast() : Void
+  - FocusSelectedOrFirst() : Void
+  - GetDisplayTextForValue(TValue value) : String
+  - GetFocusedItemId() : String
+  - GetItemIndex(String id) : Int32
+  - MoveFocus(Int32 direction) : Void
+  - Open(ElementReference? triggerElement) : Void
+  - RegisterItem(TValue value, Boolean disabled, String displayText) : String
+  - SelectFocusedItem() : Void
+  - SelectValue(TValue value, String displayText) : Void
+  - SetDisabled(Boolean disabled) : Void
+  - SetDisplayText(String displayText) : Void
+  - SetFocusedIndex(Int32 index) : Void
+  - SetRequired(Boolean required) : Void
+  - SetTriggerId(String id) : Void
+  - Toggle(ElementReference? triggerElement) : Void
+  - UnregisterItem(String id) : Void
+
+### class SelectItemMetadata`1 (BlazorBlueprint.Primitives.Select)
+  - Disabled : Boolean { get; set; }
+  - DisplayText : String { get; set; }
+  - Id : String { get; set; }
+  - Value : TValue { get; set; }
+
+### class SelectState`1 (BlazorBlueprint.Primitives.Select)
+  - Disabled : Boolean { get; set; }
+  - DisplayText : String { get; set; }
+  - FocusedIndex : Int32 { get; set; }
+  - IsOpen : Boolean { get; set; }
+  - Required : Boolean { get; set; }
+  - RestoreFocusOnClose : Boolean { get; set; }
+  - TriggerElement : ElementReference? { get; set; }
+  - Value : TValue { get; set; }
+
+### class SelectOption (BlazorBlueprint.Primitives)
+  - static FromValue(TValue value) : SelectOption<TValue>
+
+### class SelectOptionExtensions (BlazorBlueprint.Primitives)
+  - static GetText(IEnumerable<SelectOption<TValue>> options, TValue value) : String
+  - static GetTexts(IEnumerable<SelectOption<TValue>> options, IEnumerable<TValue> values) : IEnumerable<String>
+
+### record SelectOption`1 (BlazorBlueprint.Primitives)
+  - Text : String { get; init; }
+  - Value : TValue { get; init; }
+
+### class FloatingBehaviors (BlazorBlueprint.Primitives.Services)
+  - ClickOutside : FloatingClickOutsideBehavior { get; set; }
+  - FocusSelector : String { get; set; }
+  - MenuKeyboard : FloatingMenuKeyboardBehavior { get; set; }
+  - SelectKeyboard : FloatingSelectKeyboardBehavior { get; set; }
+
+### class FloatingClickOutsideBehavior (BlazorBlueprint.Primitives.Services)
+  - DotNetRef : Object { get; init; }
+  - ExcludeElementId : String { get; init; }
+  - MethodName : String { get; init; }
+
+### class FloatingMenuKeyboardBehavior (BlazorBlueprint.Primitives.Services)
+  - DotNetRef : Object { get; init; }
+  - Loop : Boolean { get; init; }
+  - Mode : String { get; init; }
+
+### class FloatingNotificationDispatcher (BlazorBlueprint.Primitives.Services)
+  - Notify(String portalId, String kind, String payload) : Void
+  - Register(String portalId, Action<String, String> handler) : Void
+  - Unregister(String portalId) : Void
+
+### class FloatingNotificationService (BlazorBlueprint.Primitives.Services)
+  - DisposeAsync() : ValueTask
+  - InitializeAsync() : Task
+  - Register(String portalId, Action<String, String> handler) : Void
+  - Unregister(String portalId) : Void
+
+### class FloatingOpenRequest (BlazorBlueprint.Primitives.Services)
+  - Anchor : ElementReference { get; init; }
+  - Behaviors : FloatingBehaviors { get; init; }
+  - ContentId : String { get; init; }
+  - Floating : ElementReference { get; init; }
+  - PortalId : String { get; init; }
+  - Positioning : PositioningOptions { get; init; }
+
+### class FloatingOpenResult (BlazorBlueprint.Primitives.Services)
+  - Cancelled : Boolean { get; set; }
+  - Generation : Int64 { get; set; }
+  - Placement : String { get; set; }
+  - Strategy : String { get; set; }
+  - Succeeded : Boolean { get; set; }
+  - Width : Double? { get; set; }
+  - X : Double { get; set; }
+  - Y : Double { get; set; }
+
+### class FloatingSelectKeyboardBehavior (BlazorBlueprint.Primitives.Services)
+  - DotNetRef : Object { get; init; }
+  - SelectedValue : String { get; init; }
+
+### class FloatingService (BlazorBlueprint.Primitives.Services)
+  - CloseAsync(String portalId, Int64? generation) : ValueTask
+  - DisposeAsync() : ValueTask
+  - OpenAsync(FloatingOpenRequest request) : Task<FloatingOpenResult>
+
+### class FocusManager (BlazorBlueprint.Primitives.Services)
+  - DisposeAsync() : ValueTask
+  - FocusFirst(ElementReference container) : Task
+  - FocusLast(ElementReference container) : Task
+  - RestoreFocus(ElementReference? previousElement) : Task
+  - TrapFocus(ElementReference container) : Task<IAsyncDisposable>
+
+### class KeyboardShortcutService (BlazorBlueprint.Primitives.Services)
+  - IsSuspended : Boolean { get; }
+  - DisposeAsync() : ValueTask
+  - HandleShortcutAsync(String normalizedKey) : Task
+  - RegisterAsync(String shortcut, Func<Task> callback) : Task<IDisposable>
+  - RegisterAsync(String shortcut, Func<Task> callback, String id) : Task<IDisposable>
+  - Resume() : Void
+  - Suspend() : Void
+  - Unregister(String id) : Void
+
+### class PopoverEnumExtensions (BlazorBlueprint.Primitives.Services)
+  - static ToValue(PopoverAlign align) : String
+  - static ToValue(PopoverPlacement placement) : String
+  - static ToValue(PopoverSide side) : String
+  - static ToValue(PositioningStrategy strategy) : String
+
+### class PortalService (BlazorBlueprint.Primitives.Services)
+  - HasHost : Boolean { get; }
+  - GetPortals(PortalCategory category) : IReadOnlyList<KeyValuePair<String, RenderFragment>>
+  - NotifyPortalRendered(String portalId) : Void
+  - RefreshPortal(String id) : Void
+  - RegisterHost() : Void
+  - RegisterPortal(String id, RenderFragment content, PortalCategory category) : Void
+  - UnregisterHost() : Void
+  - UnregisterPortal(String id) : Void
+  - UpdatePortalContent(String id, RenderFragment content) : Void
+
+### class PositionResult (BlazorBlueprint.Primitives.Services)
+  - Placement : String { get; set; }
+  - Strategy : String { get; set; }
+  - TransformOrigin : String { get; set; }
+  - X : Double { get; set; }
+  - Y : Double { get; set; }
+
+### class PositioningOptions (BlazorBlueprint.Primitives.Services)
+  - Flip : Boolean { get; set; }
+  - MatchReferenceWidth : Boolean { get; set; }
+  - Offset : Int32 { get; set; }
+  - Padding : Int32 { get; set; }
+  - Placement : String { get; set; }
+  - Shift : Boolean { get; set; }
+  - Strategy : PositioningStrategy { get; set; }
+
+### class PositioningService (BlazorBlueprint.Primitives.Services)
+  - ApplyPositionAsync(ElementReference floating, PositionResult position, Boolean makeVisible) : Task
+  - AutoUpdateAsync(ElementReference reference, ElementReference floating, PositioningOptions options) : Task<IAsyncDisposable>
+  - ComputePositionAsync(ElementReference reference, ElementReference floating, PositioningOptions options) : Task<PositionResult>
+  - DisposeAsync() : ValueTask
+
+### class SheetContext (BlazorBlueprint.Primitives.Sheet)
+  - ContentId : String { get; }
+  - DescriptionId : String { get; }
+  - Id : String { get; }
+  - IsOpen : Boolean { get; }
+  - Modal : Boolean { get; }
+  - OverlayId : String { get; }
+  - Side : SheetSide { get; }
+  - State : SheetState { get; set; }
+  - TitleId : String { get; }
+  - TriggerId : String { get; }
+  - Close() : Void
+  - Open(Object triggerElement) : Void
+  - SetSide(SheetSide side) : Void
+  - Toggle(Object triggerElement) : Void
+
+### class SheetState (BlazorBlueprint.Primitives.Sheet)
+  - IsOpen : Boolean { get; set; }
+  - Modal : Boolean { get; set; }
+  - Side : SheetSide { get; set; }
+  - TriggerElement : Object { get; set; }
+
+### class CellContext`1 (BlazorBlueprint.Primitives.Table)
+  - Column : IColumnDefinition<TData> { get; set; }
+  - ColumnIndex : Int32 { get; set; }
+  - Item : TData { get; set; }
+  - RowIndex : Int32 { get; set; }
+  - Value : Object { get; set; }
+
+### class ColumnDefinition (BlazorBlueprint.Primitives.Table)
+  - static Create(String id, String header, Func<TData, TValue> accessor) : ColumnDefinition<TData, TValue>
+  - static Create(String id, String header, Func<TData, TValue> accessor, IComparer<TValue> comparer) : ColumnDefinition<TData, TValue>
+
+### class ColumnDefinition`2 (BlazorBlueprint.Primitives.Table)
+  - Accessor : Func<TData, TValue> { get; set; }
+  - CanSort : Boolean { get; set; }
+  - CellTemplate : RenderFragment<CellContext<TData>> { get; set; }
+  - CustomComparer : IComparer<TValue> { get; set; }
+  - Header : String { get; set; }
+  - HeaderTemplate : RenderFragment<HeaderContext<TData>> { get; set; }
+  - Id : String { get; set; }
+  - MaxWidth : String { get; set; }
+  - MinWidth : String { get; set; }
+  - Visible : Boolean { get; set; }
+  - Width : String { get; set; }
+  - Compare(TData x, TData y) : Int32
+  - CreateCellContext(TData item, Int32 rowIndex, Int32 columnIndex) : CellContext<TData>
+  - GetTypedValue(TData item) : TValue
+  - GetValue(TData item) : Object
+
+### class HeaderContext`1 (BlazorBlueprint.Primitives.Table)
+  - Column : IColumnDefinition<TData> { get; set; }
+  - State : TableState<TData> { get; set; }
+
+### class PaginationContext (BlazorBlueprint.Primitives.Table)
+  - ChangePageSize : Func<Int32, Task> { get; set; }
+  - GoToFirstPage : Func<Task> { get; set; }
+  - GoToLastPage : Func<Task> { get; set; }
+  - GoToNextPage : Func<Task> { get; set; }
+  - GoToPage : Func<Int32, Task> { get; set; }
+  - GoToPreviousPage : Func<Task> { get; set; }
+  - PageSizeOptions : Int32[] { get; set; }
+  - ShowPageInfo : Boolean { get; set; }
+  - ShowPageSizeSelector : Boolean { get; set; }
+  - State : PaginationState { get; set; }
+  - GetPageInfoText() : String
+  - GetPageRange(Int32 maxPages) : Int32[]
+
+### class SelectionState`1 (BlazorBlueprint.Primitives.Table)
+  - HasSelection : Boolean { get; }
+  - Mode : SelectionMode { get; set; }
+  - SelectedCount : Int32 { get; }
+  - SelectedItems : IReadOnlyCollection<TData> { get; }
+  - AreAllSelected(IEnumerable<TData> items) : Boolean
+  - AreSomeSelected(IEnumerable<TData> items) : Boolean
+  - Clear() : Void
+  - Deselect(TData item) : Void
+  - DeselectAll(IEnumerable<TData> items) : Void
+  - IsSelected(TData item) : Boolean
+  - Select(TData item) : Void
+  - SelectAll(IEnumerable<TData> items) : Void
+  - SetComparer(IEqualityComparer<TData> comparer) : Void
+  - SetSelection(IEnumerable<TData> items, Boolean selected) : Void
+  - Toggle(TData item) : Void
+
+### class SortingState (BlazorBlueprint.Primitives.Table)
+  - Direction : SortDirection { get; set; }
+  - SortedColumn : String { get; set; }
+  - ClearSort() : Void
+  - GetDirection(String columnId) : SortDirection
+  - IsSorted(String columnId) : Boolean
+  - SetSort(String columnId, SortDirection direction) : Void
+  - ToggleSort(String columnId) : Void
+
+### class TableContext`1 (BlazorBlueprint.Primitives.Table)
+  - Columns : IEnumerable<IColumnDefinition<TData>> { get; set; }
+  - EnableKeyboardNavigation : Boolean { get; set; }
+  - Id : String { get; }
+  - OnPageChange : Action<Int32> { get; set; }
+  - OnPageSizeChange : Action<Int32> { get; set; }
+  - OnRowSelect : Action<TData> { get; set; }
+  - OnSelectionChange : Action<IReadOnlyCollection<TData>> { get; set; }
+  - OnSortChange : Action<String, SortDirection> { get; set; }
+  - ProcessedData : IEnumerable<TData> { get; set; }
+  - SelectionMode : SelectionMode { get; set; }
+  - State : TableState<TData> { get; set; }
+  - TableId : String { get; }
+  - AreAllSelected() : Boolean
+  - AreSomeSelected() : Boolean
+  - ChangePageSize(Int32 pageSize) : Void
+  - ClearSelection() : Void
+  - GetCellId(Int32 rowIndex, String columnId) : String
+  - GetHeaderCellId(String columnId) : String
+  - GetRowId(Int32 rowIndex) : String
+  - GoToPage(Int32 page) : Void
+  - IsSelected(TData item) : Boolean
+  - NextPage() : Void
+  - PreviousPage() : Void
+  - SelectAllOnPage() : Void
+  - SelectRow(TData item) : Void
+  - SetSort(String columnId, SortDirection direction) : Void
+  - ToggleRowSelection(TData item) : Void
+  - ToggleSort(String columnId) : Void
+
+### class TableDataExtensions (BlazorBlueprint.Primitives.Table)
+  - static ApplyPagination(IEnumerable<TData> data, PaginationState pagination) : IEnumerable<TData>
+  - static ApplySorting(IEnumerable<TData> data, SortingState sorting, IEnumerable<IColumnDefinition<TData>> columns) : IEnumerable<TData>
+  - static ProcessTableData(IEnumerable<TData> data, TableState<TData> state, IEnumerable<IColumnDefinition<TData>> columns) : IEnumerable<TData>
+
+### class TableRenderContext`1 (BlazorBlueprint.Primitives.Table)
+  - Columns : IEnumerable<IColumnDefinition<TData>> { get; set; }
+  - ProcessedData : IEnumerable<TData> { get; set; }
+  - SelectionMode : SelectionMode { get; set; }
+  - State : TableState<TData> { get; set; }
+  - AreAllSelected() : Boolean
+  - AreSomeSelected() : Boolean
+  - ClearSelection() : Void
+  - GoToPage(Int32 page) : Void
+  - IsSelected(TData item) : Boolean
+  - SelectAll() : Void
+  - ToggleSelection(TData item) : Void
+  - ToggleSort(String columnId) : Void
+
+### class TableState`1 (BlazorBlueprint.Primitives.Table)
+  - HasPagination : Boolean { get; }
+  - HasSelection : Boolean { get; }
+  - HasSorting : Boolean { get; }
+  - Pagination : PaginationState { get; }
+  - Selection : SelectionState<TData> { get; }
+  - Sorting : SortingState { get; }
+  - TotalSelected : Int32 { get; }
+  - Reset() : Void
+  - ResetPagination() : Void
+
+### class TabsContext (BlazorBlueprint.Primitives.Tabs)
+  - ActivationMode : TabsActivationMode { get; }
+  - ActiveValue : String { get; }
+  - Id : String { get; }
+  - ListId : String { get; }
+  - Orientation : TabsOrientation { get; }
+  - State : TabsState { get; set; }
+  - GetContentId(String value) : String
+  - GetTriggerId(String value) : String
+  - IsTabActive(String value) : Boolean
+  - SetActiveTab(String value) : Void
+
+### class TabsState (BlazorBlueprint.Primitives.Tabs)
+  - ActivationMode : TabsActivationMode { get; set; }
+  - ActiveValue : String { get; set; }
+  - Orientation : TabsOrientation { get; set; }
+
+### class ToggleGroupContext`1 (BlazorBlueprint.Primitives.Toggle)
+  - Disabled : Boolean { get; set; }
+  - Items : List<BbToggleGroupItem<TValue>> { get; set; }
+  - Orientation : String { get; set; }
+  - ToggleItem : Func<TValue, Task> { get; set; }
+  - Type : ToggleGroupType { get; set; }
+  - Value : TValue { get; set; }
+  - Values : List<TValue> { get; set; }
+
+### class TooltipContext (BlazorBlueprint.Primitives.Tooltip)
+  - HideDelay : Int32 { get; }
+  - Id : String { get; }
+  - IsOpen : Boolean { get; }
+  - Placement : String { get; }
+  - PortalId : String { get; }
+  - ShowDelay : Int32 { get; }
+  - State : TooltipState { get; set; }
+  - TooltipId : String { get; }
+  - TriggerId : String { get; }
+  - Close() : Void
+  - Open(ElementReference? triggerElement) : Void
+  - SetDelays(Int32 showDelay, Int32 hideDelay) : Void
+  - SetPlacement(String placement) : Void
+  - SetTriggerElement(ElementReference triggerElement) : Void
+
+### class TooltipState (BlazorBlueprint.Primitives.Tooltip)
+  - HideDelay : Int32 { get; set; }
+  - IsOpen : Boolean { get; set; }
+  - Placement : String { get; set; }
+  - ShowDelay : Int32 { get; set; }
+  - TriggerElement : ElementReference? { get; set; }
+
+### class TreeDropEventArgs`1 (BlazorBlueprint.Primitives)
+  - Position : TreeDropPosition { get; }
+  - SourceNode : TItem { get; }
+  - TargetNode : TItem { get; }
+
+### class TreeViewContext (BlazorBlueprint.Primitives.TreeView)
+  - CheckStrictly : Boolean { get; }
+  - Checkable : Boolean { get; }
+  - FocusedNodeValue : String { get; set; }
+  - Id : String { get; }
+  - SelectionMode : TreeSelectionMode { get; }
+  - State : TreeViewState { get; set; }
+  - CollapseNode(String value) : Void
+  - ExpandAllWithChildren() : Void
+  - ExpandNode(String value) : Void
+  - ExpandSiblings(String value) : Void
+  - GetAllDescendants(String value) : List<String>
+  - GetAncestors(String value) : List<String>
+  - GetChildValues(String parentValue) : List<String>
+  - GetNodeDepth(String value) : Int32
+  - GetNodeId(String value) : String
+  - GetParentValue(String value) : String
+  - GetPosInSet(String value) : Int32
+  - GetSetSize(String value) : Int32
+  - GetSiblingValues(String value) : List<String>
+  - HasChildren(String value) : Boolean
+  - IsChecked(String value) : Boolean
+  - IsExpanded(String value) : Boolean
+  - IsFirstEnabledRoot(String value) : Boolean
+  - IsIndeterminate(String value) : Boolean
+  - IsNodeRegistered(String value) : Boolean
+  - IsSelected(String value) : Boolean
+  - RegisterNode(String value, String parentValue, Int32 depth, Boolean disabled) : Void
+  - SelectNode(String value) : Void
+  - SetCheckedValues(HashSet<String> values) : Void
+  - SetExpandedValues(HashSet<String> values) : Void
+  - SetSelectedValues(HashSet<String> values) : Void
+  - ToggleChecked(String value) : Void
+  - ToggleExpanded(String value) : Void
+  - UnregisterNode(String value) : Void
+  - UpdateNodeDisabled(String value, Boolean disabled) : Void
+
+### class TreeViewState (BlazorBlueprint.Primitives.TreeView)
+  - CheckStrictly : Boolean { get; set; }
+  - Checkable : Boolean { get; set; }
+  - CheckedValues : HashSet<String> { get; set; }
+  - ExpandedValues : HashSet<String> { get; set; }
+  - SelectedValues : HashSet<String> { get; set; }
+  - SelectionMode : TreeSelectionMode { get; set; }
+  - ShowIcons : Boolean { get; set; }
+  - ShowLines : Boolean { get; set; }
+
+### class AriaBuilder (BlazorBlueprint.Primitives.Utilities)
+  - Build() : Dictionary<String, Object>
+  - Build(IDictionary<String, Object> additionalAttributes) : Dictionary<String, Object>
+  - Checked(Boolean? checked) : AriaBuilder
+  - CheckedMixed() : AriaBuilder
+  - Controls(String id) : AriaBuilder
+  - Current(AriaCurrent current) : AriaBuilder
+  - Current(String current) : AriaBuilder
+  - DescribedBy(String id) : AriaBuilder
+  - Disabled(Boolean? disabled) : AriaBuilder
+  - Expanded(Boolean? expanded) : AriaBuilder
+  - HasPopup(AriaHasPopup hasPopup) : AriaBuilder
+  - HasPopup(String hasPopup) : AriaBuilder
+  - Hidden(Boolean? hidden) : AriaBuilder
+  - Label(String label) : AriaBuilder
+  - LabelledBy(String id) : AriaBuilder
+  - Live(AriaLive live) : AriaBuilder
+  - Live(String live) : AriaBuilder
+  - Modal(Boolean modal) : AriaBuilder
+  - Orientation(AriaOrientation orientation) : AriaBuilder
+  - Orientation(String orientation) : AriaBuilder
+  - Role(String role) : AriaBuilder
+  - Selected(Boolean? selected) : AriaBuilder
+  - Set(String name, Object value) : AriaBuilder
+  - ValueMax(Double? max) : AriaBuilder
+  - ValueMin(Double? min) : AriaBuilder
+  - ValueNow(Double? now) : AriaBuilder
+  - ValueText(String text) : AriaBuilder
+
+### class ChildPageResult`1 (BlazorBlueprint.Primitives.Utilities)
+  - Items : IReadOnlyList<TItem> { get; init; }
+  - TotalCount : Int32 { get; init; }
+
+### struct HierarchyFlattenResult`1 (BlazorBlueprint.Primitives.Utilities)
+  - ChildPageIndex : Int32 { get; init; }
+  - Depth : Int32 { get; init; }
+  - HasChildren : Boolean { get; init; }
+  - IsChildPagerRow : Boolean { get; init; }
+  - IsExpanded : Boolean { get; init; }
+  - IsLastChild : Boolean { get; init; }
+  - Item : TItem { get; init; }
+  - MatchesFilter : Boolean { get; init; }
+  - ParentValue : String { get; init; }
+  - TotalChildren : Int32 { get; init; }
+
+### class HierarchyManager`1 (BlazorBlueprint.Primitives.Utilities)
+  - Count : Int32 { get; }
+  - AddChildren(String parentValue, IEnumerable<TItem> children, Func<TItem, IEnumerable<TItem>> childrenSelector) : Void
+  - BuildFromFlat(IEnumerable<TItem> allItems, Func<TItem, String> parentValueSelector) : Void
+  - BuildFromNested(IEnumerable<TItem> rootItems, Func<TItem, IEnumerable<TItem>> childrenSelector) : Void
+  - Clear() : Void
+  - ExpandAncestorsOf(String value, HashSet<String> expandedValues) : Void
+  - Flatten(HashSet<String> expandedValues, Comparison<TItem> sortComparison, Func<TItem, Boolean> filter, Int32? childPageSize, IReadOnlyDictionary<String, Int32> childPageIndexes, Func<TItem, Boolean> hasChildrenPredicate, HierarchyFilterMode filterMode) : IReadOnlyList<HierarchyFlattenResult<TItem>>
+  - GetAllDescendantValues(String value) : IReadOnlyList<String>
+  - GetAllItems() : IEnumerable<TItem>
+  - GetAncestorValues(String value) : IReadOnlyList<String>
+  - GetChildCount(String parentValue) : Int32
+  - GetChildren(String parentValue) : IReadOnlyList<TItem>
+  - GetDepth(String value) : Int32
+  - GetDirectChildValues(String parentValue) : IReadOnlyList<String>
+  - GetExpandAllValues() : HashSet<String>
+  - GetExpandToDepthValues(Int32 maxDepth) : HashSet<String>
+  - GetItemByValue(String value) : TItem
+  - GetParentValue(String value) : String
+  - GetPosInSet(String value) : Int32
+  - GetRootItems() : IReadOnlyList<TItem>
+  - GetSetSize(String value) : Int32
+  - GetSiblingValues(String value) : IReadOnlyList<String>
+  - HasChildren(String value) : Boolean
+  - IsRegistered(String value) : Boolean
+
+### class IdGenerator (BlazorBlueprint.Primitives.Utilities)
+  - static GenerateId(String prefix) : String
+  - static GenerateIds(Int32 count, String prefix) : String[]
+
+### class KeyboardNavigator (BlazorBlueprint.Primitives.Utilities)
+  - static GetNextIndex(Int32 currentIndex, Int32 offset, Int32 itemCount, Boolean loop) : Int32
+  - static HandleArrowNavigation(KeyboardEventArgs e, NavigationOptions options) : Int32?
+  - static HandleTypeAhead(String key, IReadOnlyList<String> items, Int32 currentIndex) : Int32?
+  - static IsRtl() : Boolean
+
+### class KeyboardShortcut (BlazorBlueprint.Primitives.Utilities)
+  - Alt : Boolean { get; set; }
+  - Ctrl : Boolean { get; set; }
+  - Key : String { get; set; }
+  - Meta : Boolean { get; set; }
+  - Shift : Boolean { get; set; }
+  - GetNormalizedKey() : String
+  - Matches(String key, Boolean ctrlKey, Boolean shiftKey, Boolean altKey, Boolean metaKey) : Boolean
+  - static Parse(String shortcutString) : KeyboardShortcut
+  - ToDisplayString(Boolean useMacSymbols) : String
+  - static TryParse(String shortcutString, KeyboardShortcut shortcut) : Boolean
+
+### class LazyChildLoader`1 (BlazorBlueprint.Primitives.Utilities)
+  - ClearCache(String value) : Void
+  - GetCachedChildren(String value) : IReadOnlyList<TItem>
+  - HasError(String value) : Boolean
+  - IsLoading(String value) : Boolean
+  - LoadAsync(String value, TItem item, Func<TItem, Task<IEnumerable<TItem>>> loader) : Task<IReadOnlyList<TItem>>
+  - LoadPageAsync(String value, TItem item, Int32 skip, Int32 take, Func<TItem, Int32, Int32, Task<ChildPageResult<TItem>>> pagedLoader) : Task<ChildPageResult<TItem>>
+
+### class NavigationOptions (BlazorBlueprint.Primitives.Utilities)
+  - IsRtl : Boolean { get; set; }
+  - Loop : Boolean { get; set; }
+  - Orientation : Orientation { get; set; }
+  - SkipDisabled : Boolean { get; set; }
+
+### class TriggerContext (BlazorBlueprint.Primitives.Utilities)
+  - AriaControls : String { get; init; }
+  - AriaHasPopup : String { get; init; }
+  - Close : Action { get; init; }
+  - IsOpen : Boolean { get; init; }
+  - OnBlur : Action { get; init; }
+  - OnFocus : Action { get; init; }
+  - OnKeyDown : Func<KeyboardEventArgs, Task> { get; init; }
+  - OnMouseEnter : Action { get; init; }
+  - OnMouseLeave : Action { get; init; }
+  - Open : Action { get; init; }
+  - SetTriggerElement : Action<ElementReference> { get; init; }
+  - Toggle : Action { get; init; }
+  - TriggerAttributes : IReadOnlyDictionary<String, Object> { get; init; }
+  - TriggerId : String { get; init; }
+
+### class UseControllableStateExtensions (BlazorBlueprint.Primitives.Utilities)
+  - static Create(T controlledValue, EventCallback<T> onValueChanged, T defaultValue, Boolean? isControlled) : UseControllableState<T>
+
+### class UseControllableState`1 (BlazorBlueprint.Primitives.Utilities)
+  - ControlledValue : T { get; set; }
+  - IsControlled : Boolean { get; set; }
+  - OnValueChanged : EventCallback<T> { get; set; }
+  - Value : T { get; }
+  - Reset() : Void
+  - SetValueAsync(T value) : Task

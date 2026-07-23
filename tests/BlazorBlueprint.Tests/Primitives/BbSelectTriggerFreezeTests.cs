@@ -30,7 +30,6 @@ public class BbSelectTriggerFreezeTests : TestContext
         manager.Mode = JSRuntimeMode.Loose;
         Services.AddScoped<IPortalService, PortalService>();
         Services.AddScoped<IFloatingNotificationService>(_ => _notifications);
-        Services.AddScoped<DropdownManagerService>();
         Services.AddLogging();
     }
 
