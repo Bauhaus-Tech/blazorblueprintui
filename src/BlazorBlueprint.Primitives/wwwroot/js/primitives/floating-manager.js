@@ -234,7 +234,7 @@ function wireStandaloneEscape(config) {
 // Open / close pipelines (§2.4 / §2.5).
 // ---------------------------------------------------------------------------
 
-async function openPortal(config, initialFocus = null) {
+async function openPortal(config, initialFocus = null, anchorOverride = null) {
   if (openPortals.has(config.portalId)) {
     return;
   }
@@ -243,7 +243,11 @@ async function openPortal(config, initialFocus = null) {
   if (!wrapper) {
     return;
   }
-  const trigger = config.triggerId ? document.getElementById(config.triggerId) : null;
+  // Positioning anchor. Normally the element with id === config.triggerId, but a composite hover
+  // trigger (a Tooltip wrapping e.g. a DropdownMenu button, P6c) shares one element that renders the
+  // ANCESTOR's trigger id — so the tooltip's own triggerId matches nothing. The hover listeners pass
+  // the actual element carrying data-bb-trigger-hover as the override, which is always the true anchor.
+  const trigger = anchorOverride ?? (config.triggerId ? document.getElementById(config.triggerId) : null);
 
   // Single-open arbitration (§2.2), per-kind: close whatever else is open in this group first.
   const toClose = singleOpen.willOpen(config.singleOpenGroup, config.portalId);
@@ -551,7 +555,7 @@ function commitHoverTimers(portalId, timers) {
   }
 }
 
-function scheduleHoverOpen(config) {
+function scheduleHoverOpen(config, anchorEl) {
   const timers = hoverTimers.get(config.portalId) ?? {};
   // Re-entering cancels a pending close.
   if (timers.closeTimer) {
@@ -566,14 +570,14 @@ function scheduleHoverOpen(config) {
   const delay = config.showDelay ?? 0;
   if (delay <= 0) {
     commitHoverTimers(config.portalId, timers);
-    openPortal(config);
+    openPortal(config, null, anchorEl);
     return;
   }
   timers.openTimer = setTimeout(() => {
     const t = hoverTimers.get(config.portalId) ?? {};
     t.openTimer = null;
     commitHoverTimers(config.portalId, t);
-    openPortal(config);
+    openPortal(config, null, anchorEl);
   }, delay);
   commitHoverTimers(config.portalId, timers);
 }
@@ -616,7 +620,9 @@ function onHoverEnter(e) {
   }
   const config = readConfigById(portalId);
   if (config) {
-    scheduleHoverOpen(config);
+    // The hovered trigger element IS the positioning anchor — correct even for a composite trigger
+    // whose element carries an ancestor's id rather than the tooltip's own triggerId.
+    scheduleHoverOpen(config, trigger);
   }
 }
 
@@ -775,6 +781,12 @@ function installListeners() {
     return;
   }
   listenersInstalled = true;
+  // Readiness beacon: the delegated engine's listeners are now live. Set once the module is imported
+  // (BbCategoryPortalHost wires it via a latency-delayed interop), so tooling/tests can wait for the
+  // engine to be interactive rather than racing the module import. Harmless, behavior-neutral.
+  if (typeof window !== 'undefined') {
+    window.__bbFloatingManagerReady = true;
+  }
   document.addEventListener('click', onDocumentClick, true);
   document.addEventListener('keydown', onDocumentKeydown, true);
   document.addEventListener('mouseover', onDocumentMouseover, true);
