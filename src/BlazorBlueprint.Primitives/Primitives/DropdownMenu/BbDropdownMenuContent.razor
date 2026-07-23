@@ -28,6 +28,7 @@
                 Align="@Align"
                 Offset="@Offset"
                 MatchAnchorWidth="@MatchTriggerWidth"
+                Flip="@Flip"
                 Strategy="@Strategy"
                 ZIndex="@ZIndex"
                 ForceMount="@ForceMount">
@@ -118,6 +119,13 @@
     /// </summary>
     [Parameter]
     public bool MatchTriggerWidth { get; set; } = false;
+
+    /// <summary>
+    /// Whether the menu may flip to the opposite side when <see cref="Side"/> lacks space.
+    /// Default is <c>true</c>. Set <c>false</c> to pin it to <see cref="Side"/> (e.g. bottom-only).
+    /// </summary>
+    [Parameter]
+    public bool Flip { get; set; } = true;
 
     /// <summary>
     /// Whether to keep the content mounted in the DOM when closed.

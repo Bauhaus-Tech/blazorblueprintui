@@ -32,6 +32,9 @@ internal sealed class FloatingPositioningBlob
     public int Offset { get; init; } = 4;
     public string Strategy { get; init; } = "absolute";
     public bool MatchReferenceWidth { get; init; }
+    // Whether the flip middleware may move the surface to the opposite side when the preferred side
+    // lacks space. Default true (auto up/down). false pins it to Placement so it can't flip off-screen.
+    public bool Flip { get; init; } = true;
 }
 
 internal sealed class FloatingBehaviorsBlob

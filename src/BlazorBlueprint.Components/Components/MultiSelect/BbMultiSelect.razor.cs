@@ -195,6 +195,17 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
     public bool MatchTriggerWidth { get; set; } = false;
 
     /// <summary>
+    /// Gets or sets how the dropdown chooses its side. <see cref="FloatingFlipBehavior.Auto"/> (default)
+    /// opens below and flips up when space is tight; <see cref="FloatingFlipBehavior.BottomOnly"/> pins
+    /// it below (recommended on cramped/mobile viewports so it can't flip off the top of the page).
+    /// </summary>
+    [Parameter]
+    public FloatingFlipBehavior FlipBehavior { get; set; } = FloatingFlipBehavior.Auto;
+
+    private PopoverSide _flipSide => FlipBehavior.Resolve().Side;
+    private bool _flipEnabled => FlipBehavior.Resolve().Flip;
+
+    /// <summary>
     /// Gets or sets CSS classes applied to the trigger when the dropdown is open.
     /// Default is <c>"bg-accent text-accent-foreground"</c>.
     /// Set to <c>null</c> or empty to disable the active style.

@@ -47,7 +47,7 @@
                     <path d="m6 9 6 6 6-6" />
                 </svg>
             </BbPopoverTrigger>
-            <BbPopoverContent Side="@PopoverSide.Bottom" Align="@PopoverAlign.Start" MatchTriggerWidth="@MatchTriggerWidth" Class="@(MatchTriggerWidth ? "!p-0" : $"{PopoverWidth} !p-0")"
+            <BbPopoverContent Side="@_flipSide" Flip="@_flipEnabled" Align="@PopoverAlign.Start" MatchTriggerWidth="@MatchTriggerWidth" Class="@(MatchTriggerWidth ? "!p-0" : $"{PopoverWidth} !p-0")"
                               FloatingKind="@(_jsOwnedSelection ? "combobox" : "popover")"
                               OnValueNotified="@HandleValueNotified"
                               OnPortalIdReady="@(id => _portalId = id)">

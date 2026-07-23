@@ -514,6 +514,7 @@
   - Class : String
   - DefaultValue : String
   - Disabled : Boolean
+  - FlipBehavior : FloatingFlipBehavior
   - Format : ColorFormat
   - PresetColors : String[]
   - Required : Boolean
@@ -546,6 +547,7 @@
   - Disabled : Boolean
   - EmptyMessage : String
   - EndOfListMessage : String
+  - FlipBehavior : FloatingFlipBehavior
   - IsLoading : Boolean
   - MatchTriggerWidth : Boolean
   - OnLoadMore : EventCallback
@@ -1083,6 +1085,7 @@
   - DisabledDates : Func<DateTime, Boolean>
   - Editable : Boolean
   - FirstDayOfWeek : DayOfWeek?
+  - FlipBehavior : FloatingFlipBehavior
   - InputFormats : String[]
   - MaxDate : DateTime?
   - MinDate : DateTime?
@@ -1113,6 +1116,7 @@
   - Disabled : Boolean
   - DisabledDates : Func<DateTime, Boolean>
   - FirstDayOfWeek : DayOfWeek?
+  - FlipBehavior : FloatingFlipBehavior
   - MaxDate : DateTime?
   - MaxDays : Int32?
   - MinDate : DateTime?
@@ -1135,6 +1139,7 @@
   - Disabled : Boolean
   - DisabledDates : Func<DateTime, Boolean>
   - FirstDayOfWeek : DayOfWeek?
+  - FlipBehavior : FloatingFlipBehavior
   - MaxDate : DateTime?
   - MinDate : DateTime?
   - MinuteStep : Int32
@@ -1307,6 +1312,7 @@
   - Class : String
   - CloseOnClickOutside : Boolean
   - CloseOnEscape : Boolean
+  - Flip : Boolean
   - Loop : Boolean
   - MatchTriggerWidth : Boolean
   - Offset : Int32
@@ -2459,6 +2465,7 @@
   - Disabled : Boolean
   - EmptyMessage : String
   - EndOfListMessage : String
+  - FlipBehavior : FloatingFlipBehavior
   - IsLoading : Boolean
   - MatchTriggerWidth : Boolean
   - MaxDisplayTags : Int32
@@ -2687,6 +2694,7 @@
   - Class : String
   - CloseOnClickOutside : Boolean
   - CloseOnEscape : Boolean
+  - Flip : Boolean
   - FloatingKind : String
   - ForceMount : Boolean
   - MatchTriggerWidth : Boolean
@@ -2941,8 +2949,10 @@
   - ChildContent : RenderFragment
   - Class : String
   - EndOfListMessage : String
+  - Flip : Boolean
   - IsLoading : Boolean
   - OnLoadMore : EventCallback
+  - Side : PopoverSide
   - Context : SelectContext<TValue> [CascadingParameter]
 
 ### BbSelectGroup (BlazorBlueprint.Components)
@@ -2978,6 +2988,7 @@
   - Disabled : Boolean
   - DisplayTextSelector : Func<TValue, String>
   - EndOfListMessage : String
+  - FlipBehavior : FloatingFlipBehavior
   - IsLoading : Boolean
   - OnLoadMore : EventCallback
   - Open : Boolean?
@@ -3374,6 +3385,7 @@
 ### BbTimePicker (BlazorBlueprint.Components)
   - Class : String
   - Disabled : Boolean
+  - FlipBehavior : FloatingFlipBehavior
   - Format : TimeFormat
   - MaxTime : TimeSpan?
   - MinTime : TimeSpan?
@@ -3525,6 +3537,7 @@
   - Align : PopoverAlign?
   - ChildContent : RenderFragment
   - Class : String
+  - Flip : Boolean
   - Offset : Int32
   - ShowArrow : Boolean
   - Side : PopoverSide?

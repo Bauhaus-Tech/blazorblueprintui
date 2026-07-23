@@ -113,7 +113,8 @@
             }
         </BbPopoverTrigger>
 
-        <BbPopoverContent Side="@PopoverSide.Bottom"
+        <BbPopoverContent Side="@_flipSide"
+                        Flip="@_flipEnabled"
                         Align="@PopoverAlign.Start"
                         CloseOnClickOutside="@AutoClose"
                         CloseOnEscape="false"

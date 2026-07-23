@@ -37,7 +37,7 @@
         }
     </BbPopoverTrigger>
     @* Active day carries data-autofocus → portal.js focuses it JS-side on reveal (zero interop) *@
-    <BbPopoverContent Class="w-auto p-0" Align="PopoverAlign.Start">
+    <BbPopoverContent Class="w-auto p-0" Side="@_flipSide" Flip="@_flipEnabled" Align="PopoverAlign.Start">
         <BbCalendar @key="_calendarViewKey"
                   Selected="@Value"
                   SelectedChanged="@HandleDateSelected"
@@ -50,7 +50,20 @@
     </BbPopoverContent>
 </BbPopover>
 
+
 @code {
+
+    /// <summary>
+    /// Gets or sets how the calendar popover chooses its side. <see cref="FloatingFlipBehavior.Auto"/>
+    /// (default) opens below and flips up when space is tight; <see cref="FloatingFlipBehavior.BottomOnly"/>
+    /// pins it below (recommended on cramped/mobile viewports so it can't flip off the top of the page).
+    /// </summary>
+    [Parameter]
+    public FloatingFlipBehavior FlipBehavior { get; set; } = FloatingFlipBehavior.Auto;
+
+    private PopoverSide _flipSide => FlipBehavior.Resolve().Side;
+    private bool _flipEnabled => FlipBehavior.Resolve().Flip;
+
     private const string IsoInputFormat = "yyyy-MM-dd";
 
     private bool _isOpen;

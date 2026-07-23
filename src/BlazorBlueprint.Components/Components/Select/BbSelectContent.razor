@@ -5,6 +5,8 @@
 
 @* Styled SelectContent wrapper around SelectContent primitive *@
 <BlazorBlueprint.Primitives.Select.BbSelectContent TValue="TValue"
+                                               Side="@Side"
+                                               Flip="@Flip"
                                                class="@OuterCssClass">
     <div @ref="_scrollRef" @onscroll="HandleScroll" class="@InnerCssClass">
         @ChildContent
@@ -38,6 +40,19 @@
     /// </summary>
     [Parameter]
     public string? Class { get; set; }
+
+    /// <summary>
+    /// Preferred side for the listbox. Default is <see cref="PopoverSide.Bottom"/>.
+    /// </summary>
+    [Parameter]
+    public PopoverSide Side { get; set; } = PopoverSide.Bottom;
+
+    /// <summary>
+    /// Whether the listbox may flip to the opposite side when <see cref="Side"/> lacks space.
+    /// Default is <c>true</c>. Set <c>false</c> to pin it to <see cref="Side"/> (e.g. bottom-only).
+    /// </summary>
+    [Parameter]
+    public bool Flip { get; set; } = true;
 
     /// <summary>
     /// Gets or sets the content to be rendered inside the dropdown.

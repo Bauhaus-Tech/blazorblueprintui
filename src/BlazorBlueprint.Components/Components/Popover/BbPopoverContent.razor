@@ -6,6 +6,7 @@
                                                    CloseOnEscape="@CloseOnEscape"
                                                    CloseOnClickOutside="@CloseOnClickOutside"
                                                    Side="@Side"
+                                                   Flip="@Flip"
                                                    Align="@Align"
                                                    Offset="@Offset"
                                                    MatchTriggerWidth="@MatchTriggerWidth"
@@ -63,6 +64,15 @@
 
     [Parameter]
     public PopoverSide Side { get; set; } = PopoverSide.Bottom;
+
+    /// <summary>
+    /// Whether the popover may flip to the opposite side when <see cref="Side"/> lacks space.
+    /// Default is <c>true</c>. Set <c>false</c> to pin it to <see cref="Side"/> — e.g. bottom-only
+    /// (the default <see cref="Side"/>) so it can never flip off the top of a cramped viewport, or
+    /// <c>Side="PopoverSide.Top" Flip="false"</c> for top-only.
+    /// </summary>
+    [Parameter]
+    public bool Flip { get; set; } = true;
 
     [Parameter]
     public PopoverAlign Align { get; set; } = PopoverAlign.Center;

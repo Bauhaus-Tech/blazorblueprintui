@@ -153,6 +153,42 @@ public class BbFloatingPortalTests : TestContext
     }
 
     [Fact]
+    public void FlipDefaultsTrueAndSerializesFalseWhenPinned()
+    {
+        // Default: flip enabled (auto up/down) — omitted-or-true keeps today's behavior.
+        var auto = RenderComponent<PortalTestHost>(p => p
+            .Add(x => x.PortalId, "portal-flip-auto")
+            .Add(x => x.IsOpen, false));
+        auto.WaitForAssertion(() =>
+        {
+            var raw = auto.Find("#portal-flip-auto").GetAttribute("data-bb-floating");
+            Assert.True(JsonDocument.Parse(raw!).RootElement.GetProperty("positioning").GetProperty("flip").GetBoolean());
+        }, WaitTimeout);
+
+        // Flip=false pins the surface to Side so it can't flip off-screen (the bottom-only fix).
+        var pinned = RenderComponent<PortalTestHost>(p => p
+            .Add(x => x.PortalId, "portal-flip-pinned")
+            .Add(x => x.Flip, false)
+            .Add(x => x.IsOpen, false));
+        pinned.WaitForAssertion(() =>
+        {
+            var raw = pinned.Find("#portal-flip-pinned").GetAttribute("data-bb-floating");
+            Assert.False(JsonDocument.Parse(raw!).RootElement.GetProperty("positioning").GetProperty("flip").GetBoolean());
+        }, WaitTimeout);
+    }
+
+    [Theory]
+    [InlineData(FloatingFlipBehavior.Auto, PopoverSide.Bottom, true)]
+    [InlineData(FloatingFlipBehavior.BottomOnly, PopoverSide.Bottom, false)]
+    [InlineData(FloatingFlipBehavior.TopOnly, PopoverSide.Top, false)]
+    public void FlipBehaviorResolvesToSideAndFlip(FloatingFlipBehavior behavior, PopoverSide expectedSide, bool expectedFlip)
+    {
+        var (side, flip) = behavior.Resolve();
+        Assert.Equal(expectedSide, side);
+        Assert.Equal(expectedFlip, flip);
+    }
+
+    [Fact]
     public void OpeningDrivesOpenPortalByIdBridge()
     {
         var cut = RenderComponent<PortalTestHost>(p => p
@@ -273,6 +309,7 @@ public class BbFloatingPortalTests : TestContext
         [Parameter] public string? ContentId { get; set; }
         [Parameter] public string? TriggerId { get; set; }
         [Parameter] public bool RestoreFocusOnClose { get; set; }
+        [Parameter] public bool Flip { get; set; } = true;
         [Parameter] public FloatingConfig? Config { get; set; }
         [Parameter] public EventCallback<bool> OnOpenChanged { get; set; }
 
@@ -306,7 +343,8 @@ public class BbFloatingPortalTests : TestContext
             builder.AddComponentParameter(10, "Offset", Offset);
             builder.AddComponentParameter(11, "Side", Side);
             builder.AddComponentParameter(12, "Align", Align);
-            builder.AddComponentParameter(13, "ChildContent", (RenderFragment)(b => b.AddContent(0, "portal content")));
+            builder.AddComponentParameter(13, "Flip", Flip);
+            builder.AddComponentParameter(14, "ChildContent", (RenderFragment)(b => b.AddContent(0, "portal content")));
             builder.CloseComponent();
         }
     }

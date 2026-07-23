@@ -18,6 +18,7 @@
                 Side="@EffectiveSide"
                 Align="@EffectiveAlign"
                 Offset="@Offset"
+                Flip="@Flip"
                 Strategy="PositioningStrategy.Absolute"
                 ZIndex="50">
     @RenderTooltipContent()
@@ -61,6 +62,13 @@
     /// </summary>
     [Parameter]
     public int Offset { get; set; } = 8;
+
+    /// <summary>
+    /// Whether the tooltip may flip to the opposite side when its placement lacks space.
+    /// Default is <c>true</c>. Set <c>false</c> to pin it (e.g. always below).
+    /// </summary>
+    [Parameter]
+    public bool Flip { get; set; } = true;
 
     private string _portalId = "";
     // Positioning-only (no contentId in the blob → JS shows/hides the wrapper directly). Hover

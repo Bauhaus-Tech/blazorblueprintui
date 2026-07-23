@@ -23,6 +23,17 @@ namespace BlazorBlueprint.Components;
 /// </example>
 public partial class BbDateTimePicker : ComponentBase
 {
+    /// <summary>
+    /// Gets or sets how the popover chooses its side. <see cref="FloatingFlipBehavior.Auto"/> (default)
+    /// opens below and flips up when space is tight; <see cref="FloatingFlipBehavior.BottomOnly"/> pins
+    /// it below (recommended on cramped/mobile viewports so it can't flip off the top of the page).
+    /// </summary>
+    [Parameter]
+    public FloatingFlipBehavior FlipBehavior { get; set; } = FloatingFlipBehavior.Auto;
+
+    private PopoverSide _flipSide => FlipBehavior.Resolve().Side;
+    private bool _flipEnabled => FlipBehavior.Resolve().Flip;
+
     private bool _isOpen;
     private int _internalHour;
     private int _internalMinute;

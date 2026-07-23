@@ -273,6 +273,17 @@ public partial class BbCombobox<TValue> : ComponentBase, IAsyncDisposable
     public bool MatchTriggerWidth { get; set; }
 
     /// <summary>
+    /// Gets or sets how the dropdown chooses its side. <see cref="FloatingFlipBehavior.Auto"/> (default)
+    /// opens below and flips up when space is tight; <see cref="FloatingFlipBehavior.BottomOnly"/> pins
+    /// it below (recommended on cramped/mobile viewports so it can't flip off the top of the page).
+    /// </summary>
+    [Parameter]
+    public FloatingFlipBehavior FlipBehavior { get; set; } = FloatingFlipBehavior.Auto;
+
+    private PopoverSide _flipSide => FlipBehavior.Resolve().Side;
+    private bool _flipEnabled => FlipBehavior.Resolve().Flip;
+
+    /// <summary>
     /// Gets or sets the callback invoked when the user scrolls near the bottom of the dropdown list.
     /// Use this to load additional items for infinite scroll scenarios (e.g. paging through large datasets).
     /// </summary>

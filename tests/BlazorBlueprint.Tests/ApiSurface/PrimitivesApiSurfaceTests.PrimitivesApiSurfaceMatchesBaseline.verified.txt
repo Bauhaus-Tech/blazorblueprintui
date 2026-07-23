@@ -302,6 +302,7 @@
   - ChildContent : RenderFragment
   - CloseOnClickOutside : Boolean
   - CloseOnEscape : Boolean
+  - Flip : Boolean
   - ForceMount : Boolean
   - Loop : Boolean
   - MatchTriggerWidth : Boolean
@@ -341,6 +342,7 @@
   - ChildContent : RenderFragment
   - Config : FloatingConfig
   - ContentId : String
+  - Flip : Boolean
   - ForceMount : Boolean
   - IsOpen : Boolean
   - IsOpenChanged : EventCallback<Boolean>
@@ -473,6 +475,7 @@
   - ChildContent : RenderFragment
   - CloseOnClickOutside : Boolean
   - CloseOnEscape : Boolean
+  - Flip : Boolean
   - FloatingKind : String
   - ForceMount : Boolean
   - MatchTriggerWidth : Boolean
@@ -552,6 +555,7 @@
   - AdditionalAttributes : Dictionary<String, Object> [CaptureUnmatchedValues]
   - Align : PopoverAlign
   - ChildContent : RenderFragment
+  - Flip : Boolean
   - MatchTriggerWidth : Boolean
   - Offset : Int32
   - Side : PopoverSide
@@ -861,6 +865,7 @@
   - AdditionalAttributes : Dictionary<String, Object> [CaptureUnmatchedValues]
   - Align : PopoverAlign?
   - ChildContent : RenderFragment
+  - Flip : Boolean
   - Offset : Int32
   - Side : PopoverSide?
   - Context : TooltipContext [CascadingParameter]
@@ -990,6 +995,11 @@
 ### LogicalOperator (BlazorBlueprint.Primitives.Filtering)
   - And = 0
   - Or = 1
+
+### FloatingFlipBehavior (BlazorBlueprint.Primitives)
+  - Auto = 0
+  - BottomOnly = 1
+  - TopOnly = 2
 
 ### PopoverAlign (BlazorBlueprint.Primitives)
   - Start = 0
@@ -1643,6 +1653,9 @@
   - ShowDelay : Int32 { get; init; }
   - SingleOpenGroup : String { get; init; }
   - Trigger : String { get; init; }
+
+### class FloatingFlipBehaviorExtensions (BlazorBlueprint.Primitives)
+  - static Resolve(FloatingFlipBehavior behavior, PopoverSide autoSide) : ValueTuple<PopoverSide, Boolean>
 
 ### class HoverCardContext (BlazorBlueprint.Primitives.HoverCard)
   - CloseDelay : Int32 { get; }

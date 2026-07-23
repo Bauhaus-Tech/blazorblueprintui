@@ -114,6 +114,15 @@
     public bool MatchAnchorWidth { get; set; } = false;
 
     /// <summary>
+    /// Whether the floating content may flip to the opposite side when the preferred side lacks
+    /// space. Default is <c>true</c> (auto up/down). Set <c>false</c> to pin it to <see cref="Side"/>
+    /// so it can never flip off-screen (e.g. a cramped mobile viewport where flipping up would hide
+    /// the surface above the page). JS reads this from the config blob.
+    /// </summary>
+    [Parameter]
+    public bool Flip { get; set; } = true;
+
+    /// <summary>
     /// CSS positioning strategy. Default is <see cref="PositioningStrategy.Absolute"/>.
     /// </summary>
     [Parameter]
@@ -350,7 +359,8 @@
                 Placement = placement,
                 Offset = Offset,
                 Strategy = Strategy.ToValue(),
-                MatchReferenceWidth = MatchAnchorWidth
+                MatchReferenceWidth = MatchAnchorWidth,
+                Flip = Flip
             },
             Behaviors = new FloatingBehaviorsBlob
             {

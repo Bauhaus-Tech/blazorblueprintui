@@ -28,6 +28,7 @@
                     Align="@Align"
                     Offset="@Offset"
                     MatchAnchorWidth="@MatchTriggerWidth"
+                    Flip="@Flip"
                     Strategy="PositioningStrategy.Fixed"
                     ZIndex="9999">
         @RenderSelectListbox()
@@ -103,6 +104,13 @@
     /// </summary>
     [Parameter]
     public bool MatchTriggerWidth { get; set; } = true;
+
+    /// <summary>
+    /// Whether the listbox may flip to the opposite side when <see cref="Side"/> lacks space.
+    /// Default is <c>true</c>. Set <c>false</c> to pin it to <see cref="Side"/> (e.g. bottom-only).
+    /// </summary>
+    [Parameter]
+    public bool Flip { get; set; } = true;
 
     protected override void OnInitialized()
     {
