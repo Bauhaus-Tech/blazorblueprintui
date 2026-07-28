@@ -168,7 +168,7 @@
         LoggerMessage.Define<string, string>(LogLevel.Warning, new EventId(5, "FloatingBridgeFailed"),
             "FloatingPortal '{PortalId}' bridge call failed: {ErrorMessage}");
 
-    private bool _isMounted;
+    private bool _isRegistered;
     private bool _disposed;
     private string _configBlob = "";
     // What JS currently reflects. The C#→JS bridge fires only when IsOpen diverges from this; a
@@ -194,25 +194,34 @@
         base.OnParametersSet();
         _configBlob = BuildConfigBlob();
 
+        if (string.IsNullOrEmpty(PortalId))
+        {
+            return;
+        }
+
+        if (!_isRegistered)
+        {
+            _isRegistered = true;
+            // Register during initialisation, not after render: OnAfterRender never runs under
+            // static server-side rendering, so registering there kept the floating surface, its
+            // config blob and its options out of the prerendered HTML entirely — leaving a trigger
+            // that looks ready but cannot open until the circuit attaches and re-renders.
+            // Content is permanently mounted (unconditional ForceMount); the host renders the frozen
+            // wrapper at body level. No mount handshake — opening never waits on a C# render; JS
+            // resolves elements by id (waitForElement safety) at interaction. Mirrors the
+            // register-on-parameters pattern DialogPortal and SheetPortal already use.
+            PortalService.RegisterPortal(PortalId, RenderPortalContent(), PortalCategory.Overlay);
+            return;
+        }
+
         // Refresh the rendered portal on legitimate data changes (ChildContent updates,
         // OnLoadMore appends). Open/close no longer flows through here — that is the bridge.
-        if (_isMounted && !string.IsNullOrEmpty(PortalId))
-        {
-            PortalService.RefreshPortal(PortalId);
-        }
+        PortalService.RefreshPortal(PortalId);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender)
-        {
-            _isMounted = true;
-            // Register once; content is permanently mounted (unconditional ForceMount). PortalHost
-            // renders the frozen wrapper at body level. No mount handshake — opening never waits
-            // on a C# render; JS resolves elements by id (waitForElement safety) at interaction.
-            PortalService.RegisterPortal(PortalId, RenderPortalContent(), PortalCategory.Overlay);
-        }
-
+        // Interop only — must not run during prerendering, where there is no JS runtime to talk to.
         await DriveBridgeAsync();
     }
 

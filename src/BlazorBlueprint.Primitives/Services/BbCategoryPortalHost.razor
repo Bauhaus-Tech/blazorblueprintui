@@ -63,12 +63,21 @@
 
         if (_isRendering)
         {
-            // During rendering, a nested FloatingPortal's OnParametersSet calls
-            // RefreshPortal, which fires this callback. Scheduling a re-render here
-            // would create an infinite loop. RefreshPortal is always redundant during
-            // rendering because the host is already rendering all portal content.
-            // Structural changes (register/unregister from OnAfterRenderAsync of nested
-            // components) are detected after the render cycle completes.
+            // During rendering, a nested FloatingPortal's OnParametersSet calls RefreshPortal,
+            // which fires this callback. Scheduling a re-render for that would loop forever, and
+            // it is redundant anyway because the host is already rendering all portal content.
+            //
+            // A structural change (a nested portal registering or unregistering) is different: it
+            // must be picked up, and under static server-side rendering there is no
+            // OnAfterRenderAsync to pick it up later. So compare the portal set instead of
+            // dropping the notification outright. A refresh leaves the set untouched and is still
+            // dropped, which is what keeps this from looping; a registration changes it exactly
+            // once per portal, so the extra render converges immediately.
+            if (HasStructuralChange())
+            {
+                InvokeAsync(StateHasChanged);
+            }
+
             return;
         }
 
@@ -116,14 +125,23 @@
         // cycle. Nested FloatingPortal components call RegisterPortal in their
         // OnAfterRenderAsync (which runs before ours, depth-first), so the portal set
         // reflects any additions/removals by this point.
+        if (HasStructuralChange())
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    /// <summary>
+    /// Whether the set of portals registered for this category differs from what the last render
+    /// actually emitted — i.e. a portal was registered or unregistered rather than merely refreshed.
+    /// </summary>
+    private bool HasStructuralChange()
+    {
         var currentPortalKeys = PortalService.GetPortals(Category)
             .Select(kvp => kvp.Key)
             .ToHashSet();
 
-        if (!_renderedThisCycle.SetEquals(currentPortalKeys))
-        {
-            await InvokeAsync(StateHasChanged);
-        }
+        return !_renderedThisCycle.SetEquals(currentPortalKeys);
     }
 
     public async ValueTask DisposeAsync()

@@ -194,10 +194,10 @@
                         </div>
                         <BbSeparator Decorative="false" Class="my-1" />
                     }
-                    @foreach (var option in Options!)
+                    @foreach (var (option, optionIndex) in Options!.Select((o, i) => (o, i)))
                     {
                         var initiallyChecked = InitiallyChecked(option.Value);
-                        <div @key="option.Value"
+                        <div @key="ItemRenderKey(option.Value, optionIndex)"
                              role="option"
                              data-bb-ms-search="@option.Text"
                              data-bb-value-key="@ItemKey(option.Value)"
@@ -278,13 +278,13 @@
                         }
 
                         @* Individual items *@
-                        @foreach (var option in FilteredOptions)
+                        @foreach (var (option, optionIndex) in FilteredOptions.Select((o, i) => (o, i)))
                         {
                             var itemValue = option.Value;
                             var displayText = option.Text;
                             var isSelected = IsSelected(option);
 
-                            <div @key="itemValue"
+                            <div @key="ItemRenderKey(itemValue, optionIndex)"
                                  role="option"
                                  aria-selected="@isSelected.ToString().ToLower()"
                                  @onclick="GetToggleHandler(option)"
