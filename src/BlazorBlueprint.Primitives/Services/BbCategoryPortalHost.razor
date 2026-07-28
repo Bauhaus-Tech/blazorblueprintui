@@ -36,6 +36,14 @@
     private bool _isRendering;
     private bool _isFirstCategoryHost;
 
+    // How many content refreshes arriving mid-render may still force a re-render before they are
+    // treated as a self-sustaining loop. Two is enough for the real case (a page whose options
+    // arrive after an await, then the resulting cascade settling) and short enough that a nested
+    // portal refreshing on every OnParametersSet stops almost immediately.
+    private const int MaxRefreshRendersWhileRendering = 2;
+
+    private int _refreshRendersWhileRendering;
+
     protected override void OnInitialized()
     {
         // Only register as host if no other host exists yet.
@@ -63,24 +71,40 @@
 
         if (_isRendering)
         {
-            // During rendering, a nested FloatingPortal's OnParametersSet calls RefreshPortal,
-            // which fires this callback. Scheduling a re-render for that would loop forever, and
-            // it is redundant anyway because the host is already rendering all portal content.
-            //
-            // A structural change (a nested portal registering or unregistering) is different: it
-            // must be picked up, and under static server-side rendering there is no
-            // OnAfterRenderAsync to pick it up later. So compare the portal set instead of
-            // dropping the notification outright. A refresh leaves the set untouched and is still
-            // dropped, which is what keeps this from looping; a registration changes it exactly
-            // once per portal, so the extra render converges immediately.
+            // A structural change — a portal registering or unregistering — must always be picked
+            // up. Under static server-side rendering there is no OnAfterRenderAsync to notice it
+            // later, so noticing it here is the only chance. Each portal registers once, so this
+            // converges immediately.
             if (HasStructuralChange())
             {
+                _refreshRendersWhileRendering = 0;
+                InvokeAsync(StateHasChanged);
+                return;
+            }
+
+            // A plain content refresh is usually redundant while we are rendering — the host is
+            // already emitting every portal's current content — and a nested FloatingPortal (a
+            // Combobox inside a Dialog) refreshes on every one of its OnParametersSet calls, so
+            // honouring them unconditionally loops forever.
+            //
+            // But it is not always redundant: interactively the guard is lifted by
+            // OnAfterRenderAsync, whereas under static server-side rendering that never runs, so
+            // the guard would stay on for the entire prerender and content arriving after an
+            // await — the normal shape of a page that loads its options from a database — would be
+            // dropped for good, leaving prerendered dropdowns permanently empty.
+            //
+            // Allowing a small, bounded number of refresh-driven re-renders serves both: real
+            // content updates land, and a nested portal's self-sustaining refreshes run out.
+            if (_refreshRendersWhileRendering < MaxRefreshRendersWhileRendering)
+            {
+                _refreshRendersWhileRendering++;
                 InvokeAsync(StateHasChanged);
             }
 
             return;
         }
 
+        _refreshRendersWhileRendering = 0;
         InvokeAsync(StateHasChanged);
     }
 
@@ -88,6 +112,7 @@
     {
         // Clear the rendering guard now that the render cycle is complete.
         _isRendering = false;
+        _refreshRendersWhileRendering = 0;
 
         if (firstRender)
         {
