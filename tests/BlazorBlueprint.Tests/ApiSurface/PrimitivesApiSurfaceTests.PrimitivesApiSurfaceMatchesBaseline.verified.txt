@@ -356,6 +356,7 @@
   - Strategy : PositioningStrategy
   - TriggerId : String
   - ZIndex : Int32
+  - _insidePortalContent : Boolean [CascadingParameter]
 
 ### BbHoverCard (BlazorBlueprint.Primitives.HoverCard)
   - ChildContent : RenderFragment

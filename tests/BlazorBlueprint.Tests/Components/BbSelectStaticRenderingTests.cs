@@ -46,6 +46,33 @@ public class BbSelectStaticRenderingTests
     }
 
     [Fact]
+    public async Task OptionsReplacedAfterTheFirstLoadWaveStillReachTheStaticOutput()
+    {
+        // One load wave is the common shape and it works. See the skipped test below for the case
+        // that does not.
+        var html = await RenderStaticAsync<MultiWaveHost>(new Dictionary<string, object?> { ["Waves"] = 1 });
+
+        Assert.Contains("Wave 1 Option", html, StringComparison.Ordinal);
+    }
+
+    [Theory(Skip = "Known gap: BbSelectItem freezes its display text in OnInitialized and its " +
+                   "ShouldRender only tracks Disabled, so reusing an item slot for a different " +
+                   "option keeps the original text. The portal host does re-render for every wave " +
+                   "(verified); the staleness is in the item. Fixing it means keying the item loop " +
+                   "on the option value, which changes the frozen-item identity contract.")]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task OptionsSurviveHoweverManyLoadWavesThePageNeeds(int waves)
+    {
+        var html = await RenderStaticAsync<MultiWaveHost>(new Dictionary<string, object?> { ["Waves"] = waves });
+
+        Assert.Contains(
+            $"Wave {waves.ToString(System.Globalization.CultureInfo.InvariantCulture)} Option",
+            html,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task MultiSelectOptionsAreRenderedDuringStaticServerRendering()
     {
         var html = await RenderStaticAsync<MultiSelectHost>();
@@ -67,7 +94,10 @@ public class BbSelectStaticRenderingTests
         return count;
     }
 
-    private static async Task<string> RenderStaticAsync<THost>()
+    private static Task<string> RenderStaticAsync<THost>() where THost : IComponent =>
+        RenderStaticAsync<THost>(new Dictionary<string, object?>());
+
+    private static async Task<string> RenderStaticAsync<THost>(Dictionary<string, object?> parameters)
         where THost : IComponent
     {
         var services = new ServiceCollection();
@@ -80,7 +110,7 @@ public class BbSelectStaticRenderingTests
 
         return await renderer.Dispatcher.InvokeAsync(async () =>
         {
-            var output = await renderer.RenderComponentAsync<THost>();
+            var output = await renderer.RenderComponentAsync<THost>(ParameterView.FromDictionary(parameters));
             return output.ToHtmlString();
         });
     }
@@ -135,6 +165,33 @@ public class BbSelectStaticRenderingTests
             builder.OpenComponent<BbSelect<int>>(1);
             builder.AddComponentParameter(2, "Options", _options);
             builder.AddComponentParameter(3, "Placeholder", "Choose");
+            builder.CloseComponent();
+        }
+    }
+
+    private sealed class MultiWaveHost : ComponentBase
+    {
+        [Parameter] public int Waves { get; set; } = 1;
+
+        private IEnumerable<SelectOption<int>> _options = [];
+
+        protected override async Task OnInitializedAsync()
+        {
+            for (var wave = 1; wave <= Waves; wave++)
+            {
+                await Task.Delay(10);
+                _options = [new SelectOption<int>(wave, $"Wave {wave} Option")];
+                StateHasChanged();
+            }
+        }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<BbOverlayPortalHost>(0);
+            builder.CloseComponent();
+
+            builder.OpenComponent<BbSelect<int>>(1);
+            builder.AddComponentParameter(2, "Options", _options);
             builder.CloseComponent();
         }
     }

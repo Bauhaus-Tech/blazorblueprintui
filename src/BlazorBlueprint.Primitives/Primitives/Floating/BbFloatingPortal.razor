@@ -162,6 +162,13 @@
     [Parameter]
     public EventCallback OnReady { get; set; }
 
+    /// <summary>
+    /// Set by <c>BbCategoryPortalHost</c> around the content it renders, so a portal nested inside
+    /// another portal's content can tell an echo of the host's own render from a genuine update.
+    /// </summary>
+    [CascadingParameter(Name = "BbInsidePortalContent")]
+    private bool _insidePortalContent { get; set; }
+
     private const string ManagerModulePath = "./_content/BlazorBlueprint.Primitives/js/primitives/floating-manager.js";
 
     private static readonly Action<ILogger, string, string, Exception?> LogBridgeFailed =
@@ -216,6 +223,16 @@
 
         // Refresh the rendered portal on legitimate data changes (ChildContent updates,
         // OnLoadMore appends). Open/close no longer flows through here — that is the bridge.
+        //
+        // Unless this portal is itself rendered inside portal content (a Combobox inside a Dialog):
+        // then these parameters were re-supplied by the host's own render, so asking it to render
+        // again is an echo, and the host is already emitting our current content anyway. Left
+        // unchecked it is an infinite render loop.
+        if (_insidePortalContent)
+        {
+            return;
+        }
+
         PortalService.RefreshPortal(PortalId);
     }
 
