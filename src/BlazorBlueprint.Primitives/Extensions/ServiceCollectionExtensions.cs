@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using BlazorBlueprint.Primitives.Services;
+using BlazorBlueprint.Primitives.Utilities;
 
 namespace BlazorBlueprint.Primitives.Extensions;
 
@@ -33,6 +34,10 @@ public static class ServiceCollectionExtensions
 
         // Register KeyboardShortcutService as scoped (per user session for global keyboard shortcuts)
         services.AddScoped<IKeyboardShortcutService, KeyboardShortcutService>();
+
+        // Scoped so the prerender pass and the circuit that replaces it generate matching ids —
+        // both get their own scope and both count from zero over the same component tree.
+        services.AddScoped<ComponentIdProvider>();
 
         return services;
     }

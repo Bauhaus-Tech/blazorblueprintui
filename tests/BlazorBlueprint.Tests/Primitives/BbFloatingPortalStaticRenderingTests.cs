@@ -92,6 +92,7 @@ public class BbFloatingPortalStaticRenderingTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddScoped<IPortalService, PortalService>();
+        services.AddScoped<BlazorBlueprint.Primitives.Utilities.ComponentIdProvider>();
         services.AddScoped<IFloatingNotificationService, NoopNotificationService>();
         services.AddScoped<IPositioningService, PositioningService>();
         services.AddScoped<IJSRuntime, NoopJSRuntime>();

@@ -33,6 +33,18 @@ public abstract class PrimitiveContext<TState> where TState : class
     }
 
     /// <summary>
+    /// Replaces the generated id with one that is stable across the prerender and the interactive
+    /// render. Called by the owning component during initialisation, before anything reads the id,
+    /// because only a component can reach the scoped <see cref="ComponentIdProvider"/>.
+    /// </summary>
+    /// <param name="id">The stable id.</param>
+    public void AssignStableId(string id)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(id);
+        Id = id;
+    }
+
+    /// <summary>
     /// Generates a scoped ID for child components.
     /// Useful for creating unique IDs for ARIA attributes.
     /// </summary>

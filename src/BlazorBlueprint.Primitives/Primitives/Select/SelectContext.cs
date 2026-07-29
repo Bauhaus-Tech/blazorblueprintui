@@ -367,6 +367,10 @@ public class SelectContext<TValue> : PrimitiveContextWithEvents<SelectState<TVal
     /// </summary>
     private List<SelectItemMetadata<TValue>> Items { get; } = new List<SelectItemMetadata<TValue>>();
 
+    // Monotonic, never reused: registration order is what makes an item's key reproducible in the
+    // second render pass, so it must not shift when an item unregisters.
+    private int registeredItemCount;
+
     /// <summary>
     /// Registers an item with the select context for keyboard navigation.
     /// </summary>
@@ -376,7 +380,12 @@ public class SelectContext<TValue> : PrimitiveContextWithEvents<SelectState<TVal
     /// <returns>A stable identifier for the registered item.</returns>
     public string RegisterItem(TValue? value, bool disabled, string? displayText = null)
     {
-        var id = Guid.NewGuid().ToString("N")[..8];
+        // Positional, not random: this id is the value key JS sends back when the user picks an
+        // item, and a selection made before the circuit connects is only resolvable afterwards if
+        // the interactive pass derives the same key. Items register in render order, so the
+        // position is the same in both passes.
+        var id = $"{Id}-item-{registeredItemCount.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        registeredItemCount++;
         var metadata = new SelectItemMetadata<TValue>
         {
             Id = id,

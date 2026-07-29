@@ -1,4 +1,5 @@
 @namespace BlazorBlueprint.Primitives.Popover
+@inject BlazorBlueprint.Primitives.Utilities.ComponentIdProvider IdProvider
 @implements IDisposable
 
 @* Popover primitive root component - headless, unstyled behavior only *@
@@ -63,6 +64,10 @@
 
     protected override void OnInitialized()
     {
+        // Before anything reads the id: swap the process-wide generated id for one that the
+        // interactive pass will arrive at too, so state reported against it survives the handover.
+        _context.AssignStableId(IdProvider.NextId("popover"));
+
         // Initialize controllable state
         _state = new UseControllableState<bool>(DefaultOpen)
         {

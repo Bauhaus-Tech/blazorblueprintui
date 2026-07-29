@@ -1242,6 +1242,7 @@
 ### abstract class PrimitiveContext`1 (BlazorBlueprint.Primitives.Contexts)
   - Id : String { get; }
   - State : TState { get; set; }
+  - AssignStableId(String id) : Void
   - GetScopedId(String suffix) : String
 
 ### class DashboardGridContext (BlazorBlueprint.Primitives.DashboardGrid)
@@ -2220,6 +2221,9 @@
 ### class ChildPageResult`1 (BlazorBlueprint.Primitives.Utilities)
   - Items : IReadOnlyList<TItem> { get; init; }
   - TotalCount : Int32 { get; init; }
+
+### class ComponentIdProvider (BlazorBlueprint.Primitives.Utilities)
+  - NextId(String prefix) : String
 
 ### struct HierarchyFlattenResult`1 (BlazorBlueprint.Primitives.Utilities)
   - ChildPageIndex : Int32 { get; init; }
