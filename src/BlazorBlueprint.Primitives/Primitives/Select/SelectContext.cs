@@ -103,15 +103,20 @@ public class SelectContext<TValue> : PrimitiveContextWithEvents<SelectState<TVal
     /// </summary>
     public SelectContext() : base(new SelectState<TValue>(), "select")
     {
-        TriggerId = GetScopedId("trigger");
     }
 
     /// <summary>
     /// Gets the ID for the select trigger button.
     /// Can be overridden via <see cref="SetTriggerId"/> when the trigger element
     /// uses a custom id (e.g. for label association in form fields).
+    ///
+    /// Derived on read rather than snapshotted in the constructor: the stable id is assigned during
+    /// component initialisation, which happens after construction, so a snapshot would keep the
+    /// throwaway id and the two render passes would disagree about this element.
     /// </summary>
-    public string TriggerId { get; private set; }
+    public string TriggerId => explicitTriggerId ?? GetScopedId("trigger");
+
+    private string? explicitTriggerId;
 
     /// <summary>
     /// Gets the ID for the select content container.
@@ -354,7 +359,7 @@ public class SelectContext<TValue> : PrimitiveContextWithEvents<SelectState<TVal
     /// </summary>
     /// <param name="id">The custom trigger element ID.</param>
     public void SetTriggerId(string id) =>
-        TriggerId = id;
+        explicitTriggerId = id;
 
     /// <summary>
     /// Sets the focused item index for keyboard navigation.
