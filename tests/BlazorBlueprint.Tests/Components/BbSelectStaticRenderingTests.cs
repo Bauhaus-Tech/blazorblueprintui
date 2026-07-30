@@ -55,11 +55,10 @@ public class BbSelectStaticRenderingTests
         Assert.Contains("Wave 1 Option", html, StringComparison.Ordinal);
     }
 
-    [Theory(Skip = "Known gap: BbSelectItem freezes its display text in OnInitialized and its " +
-                   "ShouldRender only tracks Disabled, so reusing an item slot for a different " +
-                   "option keeps the original text. The portal host does re-render for every wave " +
-                   "(verified); the staleness is in the item. Fixing it means keying the item loop " +
-                   "on the option value, which changes the frozen-item identity contract.")]
+    // Was skipped while BbSelectItem's frozen display text made a reused slot keep the option it was
+    // first built for. The loop is keyed on the option value now, so a replaced option is a different
+    // item and gets built fresh.
+    [Theory]
     [InlineData(2)]
     [InlineData(3)]
     public async Task OptionsSurviveHoweverManyLoadWavesThePageNeeds(int waves)
