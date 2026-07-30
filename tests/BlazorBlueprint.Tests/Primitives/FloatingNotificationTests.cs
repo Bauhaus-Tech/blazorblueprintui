@@ -131,6 +131,7 @@ public class FloatingNotificationTests : TestContext
         JSInterop.Mode = JSRuntimeMode.Loose; // the host imports portal.js on first render
         var spy = new SpyNotificationService();
         Services.AddScoped<IPortalService, PortalService>();
+        Services.AddScoped<BlazorBlueprint.Primitives.Utilities.ComponentIdProvider>();
         Services.AddScoped<IFloatingNotificationService>(_ => spy);
 
         RenderComponent<BbOverlayPortalHost>();

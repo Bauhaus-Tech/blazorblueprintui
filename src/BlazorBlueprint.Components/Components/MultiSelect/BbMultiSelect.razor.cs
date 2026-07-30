@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.JSInterop;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq.Expressions;
 using System.Text.Json;
 
@@ -271,6 +272,9 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
     // JS owns filtering, keyboard nav and the checkbox toggle at 0 round trips. External-search and
     // compositional MultiSelect keep the C# path (the delegated engine skips a non-"js" listbox).
     private bool _jsOwned;
+
+    // Whether the consumer's Options contain value keys that collide (see ItemRenderKey).
+    private bool _itemKeysCollide;
     // The value keys (value.ToString()) selected at first render — the FROZEN source for each item's
     // data-state. C# emits these constants forever so Blazor's diff no-ops and never clobbers what JS
     // toggled; JS owns the live markers, and the value notify keeps C# Values in sync (§1.2).
@@ -285,6 +289,16 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
     private bool _applyingNotification;
 
     private static string ItemKey(TValue value) => value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// The Blazor <c>@key</c> for a rendered option. Normally the value key, so an item keeps its
+    /// identity across filtering and reordering. When the consumer supplied options whose value keys
+    /// collide, falls back to the position: duplicate <c>@key</c>s among siblings are an error the
+    /// renderer throws on as soon as the list is diffed, and colliding keys already force the
+    /// C# selection path, so positional identity costs nothing there.
+    /// </summary>
+    private string ItemRenderKey(TValue value, int index) =>
+        _itemKeysCollide ? $"__idx{index.ToString(CultureInfo.InvariantCulture)}" : ItemKey(value);
 
     /// <summary>
     /// Tracks whether the popover is currently open.
@@ -410,13 +424,16 @@ public partial class BbMultiSelect<TValue> : ComponentBase, IAsyncDisposable
         // reference TValue with no ToString() override, where every item shares the type name — a
         // single toggle would super-select every colliding value. Fall back to the C# path (which
         // keys on EqualityComparer<TValue>) so the migration stays behavior-preserving.
-        if (_jsOwned && Options is not null)
+        _itemKeysCollide = false;
+        if (Options is not null)
         {
             var keys = Options.Select(o => ItemKey(o.Value)).ToList();
-            if (keys.Distinct(StringComparer.Ordinal).Count() != keys.Count)
-            {
-                _jsOwned = false;
-            }
+            _itemKeysCollide = keys.Distinct(StringComparer.Ordinal).Count() != keys.Count;
+        }
+
+        if (_jsOwned && _itemKeysCollide)
+        {
+            _jsOwned = false;
         }
 
         // Capture the frozen initial selection once (the source for each item's data-state marker).

@@ -167,6 +167,26 @@ public class BbMultiSelectItemFreezeTests : TestContext
         Assert.Equal("external", cut.Find("[data-bb-multiselect]").GetAttribute("data-bb-multiselect"));
     }
 
+    [Fact]
+    public void CollidingItemKeysSurviveARerender()
+    {
+        // Colliding value keys must not be used as the Blazor @key: duplicate keys among siblings
+        // make the renderer throw the moment the list is diffed rather than built from scratch —
+        // which any re-render does (a refresh of the portal content, an appended page of items, a
+        // selection change). Rendering once hid this; re-rendering is what exposes it.
+        var colliding = new[]
+        {
+            new SelectOption<string>("x", "First"),
+            new SelectOption<string>("x", "Second"),
+        };
+
+        var cut = RenderComponent<MultiSelectHost>(p => p.Add(x => x.Options, colliding));
+
+        cut.Render();
+
+        Assert.Equal("external", cut.Find("[data-bb-multiselect]").GetAttribute("data-bb-multiselect"));
+    }
+
     private sealed class CapturingNotificationService : IFloatingNotificationService
     {
         private readonly Dictionary<string, Action<string, string?>> _handlers = new(StringComparer.Ordinal);

@@ -29,6 +29,7 @@ public class BbPopoverContentTests : TestContext
         _manager = JSInterop.SetupModule(ManagerModulePath);
         _manager.Mode = JSRuntimeMode.Loose;
         Services.AddScoped<IPortalService, PortalService>();
+        Services.AddScoped<BlazorBlueprint.Primitives.Utilities.ComponentIdProvider>();
         Services.AddScoped<IFloatingNotificationService>(_ => _notifications);
         Services.AddLogging();
     }

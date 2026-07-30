@@ -103,15 +103,20 @@ public class SelectContext<TValue> : PrimitiveContextWithEvents<SelectState<TVal
     /// </summary>
     public SelectContext() : base(new SelectState<TValue>(), "select")
     {
-        TriggerId = GetScopedId("trigger");
     }
 
     /// <summary>
     /// Gets the ID for the select trigger button.
     /// Can be overridden via <see cref="SetTriggerId"/> when the trigger element
     /// uses a custom id (e.g. for label association in form fields).
+    ///
+    /// Derived on read rather than snapshotted in the constructor: the stable id is assigned during
+    /// component initialisation, which happens after construction, so a snapshot would keep the
+    /// throwaway id and the two render passes would disagree about this element.
     /// </summary>
-    public string TriggerId { get; private set; }
+    public string TriggerId => explicitTriggerId ?? GetScopedId("trigger");
+
+    private string? explicitTriggerId;
 
     /// <summary>
     /// Gets the ID for the select content container.
@@ -354,7 +359,7 @@ public class SelectContext<TValue> : PrimitiveContextWithEvents<SelectState<TVal
     /// </summary>
     /// <param name="id">The custom trigger element ID.</param>
     public void SetTriggerId(string id) =>
-        TriggerId = id;
+        explicitTriggerId = id;
 
     /// <summary>
     /// Sets the focused item index for keyboard navigation.
@@ -367,6 +372,10 @@ public class SelectContext<TValue> : PrimitiveContextWithEvents<SelectState<TVal
     /// </summary>
     private List<SelectItemMetadata<TValue>> Items { get; } = new List<SelectItemMetadata<TValue>>();
 
+    // Monotonic, never reused: registration order is what makes an item's key reproducible in the
+    // second render pass, so it must not shift when an item unregisters.
+    private int registeredItemCount;
+
     /// <summary>
     /// Registers an item with the select context for keyboard navigation.
     /// </summary>
@@ -376,7 +385,12 @@ public class SelectContext<TValue> : PrimitiveContextWithEvents<SelectState<TVal
     /// <returns>A stable identifier for the registered item.</returns>
     public string RegisterItem(TValue? value, bool disabled, string? displayText = null)
     {
-        var id = Guid.NewGuid().ToString("N")[..8];
+        // Positional, not random: this id is the value key JS sends back when the user picks an
+        // item, and a selection made before the circuit connects is only resolvable afterwards if
+        // the interactive pass derives the same key. Items register in render order, so the
+        // position is the same in both passes.
+        var id = $"{Id}-item-{registeredItemCount.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        registeredItemCount++;
         var metadata = new SelectItemMetadata<TValue>
         {
             Id = id,

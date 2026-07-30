@@ -8,11 +8,6 @@
 @* Renders portals for a specific category at the document body level.
    Only re-renders when its own category's portals change. *@
 @{
-    // Guard: ignore RefreshPortal calls from nested FloatingPortals during our render.
-    // Without this, a FloatingPortal inside another portal (e.g., Combobox in Dialog)
-    // would trigger OnPortalsCategoryChanged during our render, scheduling another render,
-    // creating an infinite async loop.
-    _isRendering = true;
     // Track which portals are being rendered in this cycle
     _renderedThisCycle.Clear();
 }
@@ -20,7 +15,14 @@
 {
     _renderedThisCycle.Add(portal.Key);
     <div @key="portal.Key" data-portal-id="@portal.Key" data-portal-category="@Category" class="blazorblueprint-portal" style="display: contents;">
-        @portal.Value
+        @* Marks everything below as portal content. A FloatingPortal nested in here (a Combobox
+           inside a Dialog) must not ask us to re-render when its parameters are re-supplied — we are
+           the ones re-supplying them, so the request is an echo of our own render and honouring it
+           would loop forever. Portals outside this subtree are refreshed by their real parents, so
+           their requests are always genuine. *@
+        <CascadingValue Name="BbInsidePortalContent" Value="true" IsFixed="true">
+            @portal.Value
+        </CascadingValue>
     </div>
 }
 
@@ -33,7 +35,6 @@
 
     private HashSet<string> _renderedThisCycle = new();
     private IJSObjectReference? _portalModule;
-    private bool _isRendering;
     private bool _isFirstCategoryHost;
 
     protected override void OnInitialized()
@@ -61,25 +62,20 @@
             return;
         }
 
-        if (_isRendering)
-        {
-            // During rendering, a nested FloatingPortal's OnParametersSet calls
-            // RefreshPortal, which fires this callback. Scheduling a re-render here
-            // would create an infinite loop. RefreshPortal is always redundant during
-            // rendering because the host is already rendering all portal content.
-            // Structural changes (register/unregister from OnAfterRenderAsync of nested
-            // components) are detected after the render cycle completes.
-            return;
-        }
-
+        // Every notification that reaches here is genuine, so every one is honoured. There is no
+        // re-entrancy guard: the echo this host used to defend against — a nested FloatingPortal
+        // refreshing because we re-supplied its parameters — is now suppressed at the source by the
+        // BbInsidePortalContent cascade, so it never arrives.
+        //
+        // Honouring them matters most under static server-side rendering: there is no
+        // OnAfterRenderAsync to lift a guard, so anything dropped here would be dropped for the
+        // whole prerender, and a page that loads its options across more than one await would ship
+        // dropdowns frozen on an early, incomplete pass.
         InvokeAsync(StateHasChanged);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        // Clear the rendering guard now that the render cycle is complete.
-        _isRendering = false;
-
         if (firstRender)
         {
             // Load portal.js to initialize the auto-focus observer.
@@ -116,14 +112,23 @@
         // cycle. Nested FloatingPortal components call RegisterPortal in their
         // OnAfterRenderAsync (which runs before ours, depth-first), so the portal set
         // reflects any additions/removals by this point.
+        if (HasStructuralChange())
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    /// <summary>
+    /// Whether the set of portals registered for this category differs from what the last render
+    /// actually emitted — i.e. a portal was registered or unregistered rather than merely refreshed.
+    /// </summary>
+    private bool HasStructuralChange()
+    {
         var currentPortalKeys = PortalService.GetPortals(Category)
             .Select(kvp => kvp.Key)
             .ToHashSet();
 
-        if (!_renderedThisCycle.SetEquals(currentPortalKeys))
-        {
-            await InvokeAsync(StateHasChanged);
-        }
+        return !_renderedThisCycle.SetEquals(currentPortalKeys);
     }
 
     public async ValueTask DisposeAsync()

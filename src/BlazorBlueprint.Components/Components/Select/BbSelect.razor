@@ -1,6 +1,7 @@
 @typeparam TValue
 @namespace BlazorBlueprint.Components
 @using Microsoft.AspNetCore.Components.Forms
+@using System.Globalization
 @using System.Linq.Expressions
 @attribute [CascadingTypeParameter(nameof(TValue))]
 
@@ -19,9 +20,9 @@
             <BbSelectValue Placeholder="@Placeholder" />
         </BbSelectTrigger>
         <BbSelectContent TValue="TValue" Side="@_flipSide" Flip="@_flipEnabled" OnLoadMore="@OnLoadMore" IsLoading="@IsLoading" EndOfListMessage="@EndOfListMessage">
-            @foreach (var option in Options)
+            @foreach (var (option, index) in Options.Select((option, index) => (option, index)))
             {
-                <BbSelectItem TValue="TValue" Value="@option.Value" Text="@option.Text" />
+                <BbSelectItem @key="ItemRenderKey(option.Value, index)" TValue="TValue" Value="@option.Value" Text="@option.Text" />
             }
         </BbSelectContent>
     }
@@ -160,9 +161,40 @@
 
     private bool IsOpen { get; set; }
 
+    // Whether the consumer's Options contain value keys that collide (see ItemRenderKey).
+    private bool _itemKeysCollide;
+
+    private static string ItemKey(TValue value) => value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// The Blazor <c>@key</c> for a rendered option.
+    ///
+    /// An item freezes its display text in <c>OnInitialized</c> and its <c>ShouldRender</c> tracks only
+    /// <c>Disabled</c>, because JS owns that markup once it is mounted. Without a key Blazor matches
+    /// items by position, so replacing the options list reuses each slot for a different option and the
+    /// original text stays on screen — and the item's registration with the context, which is what
+    /// resolves the trigger's label, stays pointing at the value it was first created for. Keying on the
+    /// value makes a changed option a *different* item, so it is built fresh and the outgoing one is
+    /// disposed and unregistered.
+    ///
+    /// When the consumer supplied options whose value keys collide, falls back to the position:
+    /// duplicate <c>@key</c>s among siblings are an error the renderer throws on as soon as the list is
+    /// diffed, so positional identity is the safe choice — it restores exactly the previous behaviour
+    /// for a list that could not be keyed anyway.
+    /// </summary>
+    private string ItemRenderKey(TValue value, int index) =>
+        _itemKeysCollide ? $"__idx{index.ToString(CultureInfo.InvariantCulture)}" : ItemKey(value);
+
     protected override void OnParametersSet()
     {
         base.OnParametersSet();
+
+        _itemKeysCollide = false;
+        if (Options is not null)
+        {
+            var keys = Options.Select(option => ItemKey(option.Value)).ToList();
+            _itemKeysCollide = keys.Distinct(StringComparer.Ordinal).Count() != keys.Count;
+        }
 
         if (CascadedEditContext != null && ValueExpression != null)
         {

@@ -1,4 +1,5 @@
 @namespace BlazorBlueprint.Primitives.Dialog
+@inject BlazorBlueprint.Primitives.Utilities.ComponentIdProvider IdProvider
 
 @* Dialog primitive root component - headless, unstyled behavior only *@
 <CascadingValue Value="@_context" IsFixed="false">
@@ -52,6 +53,10 @@
 
     protected override void OnInitialized()
     {
+        // Before anything reads the id: swap the process-wide generated id for one that the
+        // interactive pass will arrive at too, so state reported against it survives the handover.
+        _context.AssignStableId(IdProvider.NextId("dialog"));
+
         // Initialize controllable state
         _state = new UseControllableState<bool>(DefaultOpen)
         {

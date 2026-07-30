@@ -367,6 +367,45 @@ function isDisabled(el) {
   return el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true';
 }
 
+/**
+ * Whether what the open registry records has been contradicted by the DOM.
+ *
+ * The registry is keyed by portal id, and portal ids are deliberately stable across the prerender and
+ * the circuit that replaces it — which means an entry can outlive the element it was recorded against.
+ * When the circuit attaches, Blazor destroys the whole prerendered DOM and renders it again from
+ * scratch, frozen closed, and nothing tells the engine. A surface the user had open is therefore
+ * closed on screen while still recorded as open.
+ *
+ * That desync costs the user a click: the trigger's next click reads "open", takes the toggle branch,
+ * closes something that is already closed, and looks like it did nothing. The DOM is the authority
+ * here — it is what the user can see.
+ *
+ * @param {boolean} hasRegistryEntry - Whether the registry considers the portal open.
+ * @param {string|null} wrapperState - The live wrapper's data-state, or null when it is gone.
+ * @returns {boolean} True when the entry describes a surface that is not actually open.
+ */
+export function isRecordedOpenStale(hasRegistryEntry, wrapperState) {
+  return hasRegistryEntry && wrapperState !== 'open';
+}
+
+/**
+ * Drops a registry entry the DOM has contradicted, so the interaction that follows is judged against
+ * what is really on screen. Goes through the normal close so listeners and cleanups registered against
+ * the replaced element are torn down rather than leaked.
+ */
+function reconcileRecordedOpen(portalId) {
+  if (!openPortals.has(portalId)) {
+    return;
+  }
+
+  const wrapper = document.getElementById(portalId);
+  if (!isRecordedOpenStale(true, wrapper ? wrapper.getAttribute('data-state') : null)) {
+    return;
+  }
+
+  closePortal(portalId, 'dom-replaced');
+}
+
 function onDocumentClick(e) {
   const target = e.target;
   if (!target || !target.closest) {
@@ -398,6 +437,11 @@ function onDocumentClick(e) {
   if (!config) {
     return;
   }
+
+  // Before deciding whether this click opens or closes, make sure the registry still agrees with the
+  // screen. A circuit attaching mid-session leaves it claiming a surface is open that has just been
+  // rendered away.
+  reconcileRecordedOpen(portalId);
 
   if (config.trigger === 'open-only') {
     if (!openPortals.has(portalId)) {

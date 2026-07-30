@@ -1,5 +1,6 @@
 @typeparam TValue
 @namespace BlazorBlueprint.Primitives.Select
+@inject BlazorBlueprint.Primitives.Utilities.ComponentIdProvider IdProvider
 @attribute [CascadingTypeParameter(nameof(TValue))]
 @implements IDisposable
 
@@ -105,6 +106,10 @@
 
     protected override void OnInitialized()
     {
+        // Before anything reads the id: swap the process-wide generated id for one that the
+        // interactive pass will arrive at too, so state reported against it survives the handover.
+        _context.AssignStableId(IdProvider.NextId("select"));
+
         // Initialize controllable state for value
         _state = new UseControllableState<TValue?>(DefaultValue)
         {
